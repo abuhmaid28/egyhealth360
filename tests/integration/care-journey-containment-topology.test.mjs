@@ -376,7 +376,7 @@ test('Stage A0 non-superuser containment topology, effective ACL inventory, sess
 
     // Establish the exact historical grant targets before the new function exists.
     const migrationCount = (await readdir('packages/db/prisma/migrations')).filter(n => n !== 'migration_lock.toml').length;
-    assert.equal(migrationCount, 24);
+    assert.equal(migrationCount, 25);
     migrationRunner(ownerUrl, 'deploy', 23);
 
     // Grant legacyRole and successorRole realistic runtime privileges on public objects, keeping PUBLIC zero-access on sidecars.
@@ -413,6 +413,17 @@ test('Stage A0 non-superuser containment topology, effective ACL inventory, sess
         has_function_privilege($4, p.oid, 'EXECUTE') AS restricted_execute
       FROM pg_proc AS p WHERE p.oid = $1::regprocedure`, [EPOCH_FUNCTION, legacyRole, successorRole, restrictedRole])).rows[0];
     assert.deepEqual(epochPermissions, {
+      prosecdef: false, proconfig: ['search_path=pg_catalog, public, pg_temp'],
+      public_execute: false, legacy_execute: false, successor_execute: false, restricted_execute: false,
+    });
+    const m25Permissions = (await ownerPool.query(`
+      SELECT p.prosecdef, p.proconfig, has_function_privilege('public', p.oid, 'EXECUTE') AS public_execute,
+        has_function_privilege($2, p.oid, 'EXECUTE') AS legacy_execute,
+        has_function_privilege($3, p.oid, 'EXECUTE') AS successor_execute,
+        has_function_privilege($4, p.oid, 'EXECUTE') AS restricted_execute
+      FROM pg_proc AS p WHERE p.oid = 'public.cjp_event_completeness()'::regprocedure`,
+      [legacyRole, successorRole, restrictedRole])).rows[0];
+    assert.deepEqual(m25Permissions, {
       prosecdef: false, proconfig: ['search_path=pg_catalog, public, pg_temp'],
       public_execute: false, legacy_execute: false, successor_execute: false, restricted_execute: false,
     });

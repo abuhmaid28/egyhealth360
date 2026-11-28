@@ -774,7 +774,318 @@ test('CJP B1 migration enforces participant-exact provenance, booking-event bind
           clinic_status_version, verification_epoch, participation_epoch,
           started_at, original_pre_care_ceiling_at, hard_expires_at
         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,1,1,$17,$18,$19)`,
-        [j3, f.users.patient.profileId, f.users.patient.id, f.users.clinician.profileId, f.users.clinician.id, f.clinicOrg.id, f.provider.id, f.membership.id, f.publication.id, admission.admissionId, j2.assignmentId, j2.scopeVersion, admission.policyVersion, admission.purpose, ce3, osv, s3, b3r.end_at, new Date(s3.getTime() + 365 * 86400 * 1000)],
+          [j3, f.users.patient.profileId, f.users.patient.id, f.users.clinician.profileId, f.users.clinician.id, f.clinicOrg.id, f.provider.id, f.membership.id, f.publication.id, admission.admissionId, j2.assignmentId, j2.scopeVersion, admission.policyVersion, admission.purpose, ce3, osv, s3, b3r.end_at, new Date(s3.getTime() + 365 * 86400 * 1000)],
       );
     });
   }));
+
+test('M25 populated 24 to 25 upgrade preserves ZERO_WRITE across all tables, routines, and legacy history', () =>
+  isolatedPharmacy(async f => {
+    const route = await f.readyPharmacy();
+    const dispensed = await f.dispense(route);
+    assert.equal(dispensed.data.items[0].fulfillmentState, 'FULLY_DISPENSED');
+    const booking = await f.create(await f.publish(60));
+    await enrollAndOpenJourney(f.pool, f, await bootstrapAdmission(f.pool, f), booking);
+
+    const names = (await f.pool.query(`
+      SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'
+      ORDER BY tablename`)).rows.map(row => row.tablename);
+    assert.equal(names.length, 68);
+    async function dataSnapshot() {
+      return Object.fromEntries(await Promise.all(names.map(async name => {
+        assert.match(name, /^[a-z0-9_]+$/);
+        const { rows } = await f.pool.query(`SELECT to_jsonb(x) AS value FROM public.${name} x ORDER BY (to_jsonb(x))::text`);
+        return [name, { count: rows.length, digest: createHash('sha256').update(JSON.stringify(rows)).digest('hex') }];
+      })));
+    }
+    async function existingAcls() {
+      return (await f.pool.query(`
+        SELECT 'relation' AS kind, c.relname AS name, c.relowner AS owner, c.relacl::text AS acl
+        FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','S')
+        UNION ALL
+        SELECT 'routine', p.oid::regprocedure::text, p.proowner, p.proacl::text
+        FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
+          AND p.proname <> 'cjp_event_completeness'
+        ORDER BY 1, 2`)).rows;
+    }
+    const migrationLedger = async () => (await f.pool.query(
+      'SELECT * FROM public._prisma_migrations ORDER BY migration_name',
+    )).rows;
+    const previous = await migrationLedger();
+    assert.equal(previous.length, 24);
+    assert.equal(previous[23].checksum, '972cd87e2fb604a9058c0ec3487506944965f6b821e5b3d5c393171c75db0da8');
+    const snapshots = await dataSnapshot();
+    const previousAcl = await existingAcls();
+
+    migrationRunner(f.url, 'deploy', 25);
+    migrationRunner(f.url, 'status', 25);
+    const current = await migrationLedger();
+    assert.equal(current.length, 25);
+    assert.deepEqual(current.slice(0, 24), previous);
+    for (const row of current) {
+      assert.ok(row.finished_at && row.rolled_back_at === null);
+      const sql = await readFile(`packages/db/prisma/migrations/${row.migration_name}/migration.sql`);
+      assert.equal(row.checksum, createHash('sha256').update(sql).digest('hex'));
+    }
+    assert.equal(current[24].checksum, '909fa30dae6b3896d581dd3b5f813a929bdb4ee7685d6c133e5238706edcd155');
+    assert.deepEqual(await dataSnapshot(), snapshots);
+    assert.deepEqual(await existingAcls(), previousAcl);
+
+    migrationRunner(f.url, 'deploy', 25);
+    migrationRunner(f.url, 'status', 25);
+    assert.deepEqual(await migrationLedger(), current);
+    assert.deepEqual(await dataSnapshot(), snapshots);
+    console.log('CJP_M25_POPULATED_UPGRADE', JSON.stringify({
+      from: 24, to: 25, domainTables: names.length, repeatDeploy: 'ZERO_WRITE',
+    }));
+  }, { realRunner: true, migrationCount: 24 }));
+
+test('M25 hardening enforces F2 refresh scope & termination, F2c actor/session locking, F2d active replacement, and NF4 completeness/chronology', () =>
+  isolatedBookings(async f => {
+    const slot1 = await f.publish(30);
+    const slot2 = await f.publish(60);
+    const slot3 = await f.publish(90);
+    const b1 = await f.create(slot1);
+    const adm = await bootstrapAdmission(f.pool, f, { purpose: 'CARE_JOURNEY_V1' });
+
+    // NF4: cjp_journey_guard rejects started_at < participated_at (pre-participation open).
+    await expectSql23514(f.pool, async c => {
+      const ce = randomUUID();
+      const jBad = randomUUID();
+      const assign = (await c.query(
+        `INSERT INTO public.clinician_patient_assignments (clinician_id, patient_id, status)
+         VALUES ($1, $2, 'ACTIVE')
+         ON CONFLICT (clinician_id, patient_id) WHERE status = 'ACTIVE' DO UPDATE SET assigned_at = public.clinician_patient_assignments.assigned_at
+         RETURNING id`,
+        [f.users.clinician.profileId, f.users.patient.profileId],
+      )).rows[0];
+      await c.query(
+        `INSERT INTO public.care_journey_events (
+          id, kind, source, patient_id, clinician_id, journey_id, admission_id, organization_id, booking_id,
+          actor_user_id, actor_role, session_evidence_id, policy_version, scope_version, purpose,
+          notice_version, notice_digest, locale, affirmative, operation_key, fingerprint
+        ) VALUES ($1,'CONSENT_ACTIVATED','PARTICIPANT',$2,$3,$4,$5,$6,$7,$8,'PATIENT',$9,$10,'cjp-scope.v1',$11,'notice.v1',$12,'en',true,$13,$14)`,
+        [ce, f.users.patient.profileId, f.users.clinician.profileId, jBad, adm.admissionId, f.clinicOrg.id, b1.id, f.users.patient.id, f.actors.patient.sessionId, adm.policyVersion, adm.purpose, NOTICE_DIGEST, randomUUID(), FINGERPRINT],
+      );
+      const osv = (await c.query('SELECT status_version FROM public.organizations WHERE id=$1', [f.clinicOrg.id])).rows[0].status_version;
+      const br = (await c.query('SELECT end_at FROM public.bookings WHERE id=$1', [b1.id])).rows[0];
+      const tooEarlyStart = new Date(adm.verifiedAt.getTime() - 5000);
+      await c.query(
+        `INSERT INTO public.care_journeys (
+          id, patient_id, patient_user_id, clinician_id, clinician_user_id, organization_id,
+          provider_id, membership_id, affiliation_id, admission_id, assignment_id,
+          scope_version, policy_version, purpose, consent_event_id,
+          clinic_status_version, verification_epoch, participation_epoch,
+          started_at, original_pre_care_ceiling_at, hard_expires_at
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'cjp-scope.v1',$12,$13,$14,$15,1,1,$16,$17,$18)`,
+        [jBad, f.users.patient.profileId, f.users.patient.id, f.users.clinician.profileId, f.users.clinician.id, f.clinicOrg.id, f.provider.id, f.membership.id, f.publication.id, adm.admissionId, assign.id, adm.policyVersion, adm.purpose, ce, osv, tooEarlyStart, br.end_at, new Date(tooEarlyStart.getTime() + 365 * 86400 * 1000)],
+      );
+    });
+
+    // NF4: cjp_binding_guard rejects CANCELLED booking binding.
+    const j1 = await enrollAndOpenJourney(f.pool, f, adm, b1);
+    const bCancel = await f.create(slot2);
+    await f.bookings.cancel(f.actors.patient, { bookingId: bCancel.id, expectedVersion: bCancel.version, operationKey: randomUUID() });
+    await expectSql23514(f.pool, async c => {
+      const bInfo = (await c.query('SELECT slot_id FROM public.bookings WHERE id=$1', [bCancel.id])).rows[0];
+      await c.query(
+        `INSERT INTO public.care_journey_bookings (
+          id, journey_id, booking_id, slot_id, patient_id, patient_user_id,
+          clinician_id, clinician_user_id, organization_id, provider_id, membership_id, affiliation_id,
+          binding_kind, attached_at
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'VISIT',clock_timestamp()::timestamptz(3))`,
+        [randomUUID(), j1.journeyId, bCancel.id, bInfo.slot_id, f.users.patient.profileId, f.users.patient.id, f.users.clinician.profileId, f.users.clinician.id, f.clinicOrg.id, f.provider.id, f.membership.id, f.publication.id],
+      );
+    });
+
+    // NF4: cjp_binding_guard server-stamps attached_at even when caller passes a backdated value.
+    const bValidVisit = await f.create(slot3);
+    const vInfo = (await f.pool.query('SELECT slot_id FROM public.bookings WHERE id=$1', [bValidVisit.id])).rows[0];
+    const visitBindId = randomUUID();
+    const preAttachClock = new Date((await f.pool.query('SELECT clock_timestamp()::timestamptz(3) now')).rows[0].now);
+    const backdated = new Date(preAttachClock.getTime() - 3600 * 1000);
+    const attachedBind = (await f.pool.query(
+      `INSERT INTO public.care_journey_bookings (
+        id, journey_id, booking_id, slot_id, patient_id, patient_user_id,
+        clinician_id, clinician_user_id, organization_id, provider_id, membership_id, affiliation_id,
+        binding_kind, attached_at
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'VISIT',$13)
+      RETURNING attached_at`,
+      [visitBindId, j1.journeyId, bValidVisit.id, vInfo.slot_id, f.users.patient.profileId, f.users.patient.id, f.users.clinician.profileId, f.users.clinician.id, f.clinicOrg.id, f.provider.id, f.membership.id, f.publication.id, backdated],
+    )).rows[0];
+    assert.ok(new Date(attachedBind.attached_at).getTime() >= preAttachClock.getTime());
+
+    // NF4 deferred event completeness rejects standalone ENROLLED, CLINIC_VERIFIED, and STANDING_OPT_IN.
+    await expectSql23514(f.pool, c => c.query(
+      `INSERT INTO public.care_journey_events (
+        id, kind, source, patient_id, clinician_id, actor_user_id, actor_role, policy_version
+      ) VALUES ($1,'ENROLLED','PARTICIPANT',$2,$3,$4,'PATIENT',$5)`,
+      [randomUUID(), f.users.patient.profileId, f.users.clinician.profileId, f.users.patient.id, adm.policyVersion],
+    ));
+    await expectSql23514(f.pool, c => c.query(
+      `INSERT INTO public.care_journey_events (
+        id, kind, source, clinician_id, admission_id, organization_id,
+        actor_user_id, actor_role, policy_version, purpose, credential_reference
+      ) VALUES ($1,'CLINIC_VERIFIED','ADMIN_ATTESTED',$2,$3,$4,$5,'ADMIN',$6,$7,$8)`,
+      [randomUUID(), f.users.clinician.profileId, adm.admissionId, f.clinicOrg.id, f.users.admin.id, adm.policyVersion, adm.purpose, randomUUID()],
+    ));
+    await expectSql23514(f.pool, c => c.query(
+      `INSERT INTO public.care_journey_events (
+        id, kind, source, clinician_id, admission_id, organization_id,
+        actor_user_id, actor_role, policy_version, purpose
+      ) VALUES ($1,'STANDING_OPT_IN','PARTICIPANT',$2,$3,$4,$5,'CLINICIAN',$6,$7)`,
+      [randomUUID(), f.users.clinician.profileId, adm.admissionId, f.clinicOrg.id, f.users.clinician.id, adm.policyVersion, adm.purpose],
+    ));
+
+    // F2d: ANCHOR_REPLACED pointing at an ENDED replacement ANCHOR binding fails closed at commit.
+    const slotResched = await f.publish(120);
+    const bResched = await f.reschedule(f.actors.patient, b1, slotResched);
+    await expectSql23514(f.pool, async c => {
+      const rInfo = (await c.query('SELECT slot_id FROM public.bookings WHERE id=$1', [bResched.id])).rows[0];
+      await c.query(`UPDATE public.care_journey_bookings SET ended_at = clock_timestamp()::timestamptz(3) WHERE id = $1`, [j1.bindingId]);
+      const endedRepId = randomUUID();
+      await c.query(
+        `INSERT INTO public.care_journey_bookings (
+          id, journey_id, booking_id, slot_id, patient_id, patient_user_id,
+          clinician_id, clinician_user_id, organization_id, provider_id, membership_id, affiliation_id,
+          binding_kind, attached_at, replaced_binding_id
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'ANCHOR',clock_timestamp()::timestamptz(3),$13)`,
+        [endedRepId, j1.journeyId, bResched.id, rInfo.slot_id, f.users.patient.profileId, f.users.patient.id, f.users.clinician.profileId, f.users.clinician.id, f.clinicOrg.id, f.provider.id, f.membership.id, f.publication.id, j1.bindingId],
+      );
+      await c.query(`UPDATE public.care_journey_bookings SET ended_at = clock_timestamp()::timestamptz(3) WHERE id = $1`, [endedRepId]);
+      await c.query(
+        `INSERT INTO public.care_journey_events (
+          id, kind, source, patient_id, clinician_id, journey_id, organization_id, booking_id,
+          actor_user_id, actor_role, policy_version, scope_version, purpose
+        ) VALUES ($1,'ANCHOR_REPLACED','PARTICIPANT',$2,$3,$4,$5,$6,$7,'PATIENT',$8,$9,$10)`,
+        [randomUUID(), f.users.patient.profileId, f.users.clinician.profileId, j1.journeyId, f.clinicOrg.id, bResched.id, f.users.patient.id, adm.policyVersion, j1.scopeVersion, adm.purpose],
+      );
+    });
+
+    // F2c: inactive user attribution is rejected & concurrent session revocation wait forces post-wait CONSENT_ACTIVATED failure.
+    const tempAdmin = await f.identities.createUser({ email: `${randomUUID()}@example.invalid`, passwordHash: f.hash, role: 'ADMIN' });
+    await f.pool.query(`UPDATE public.users SET status = 'SUSPENDED' WHERE id = $1`, [tempAdmin.id]);
+    await expectSql23514(f.pool, c => c.query(
+      `INSERT INTO public.care_journey_events (
+        id, kind, source, clinician_id, admission_id, organization_id,
+        actor_user_id, actor_role, policy_version, purpose, credential_reference
+      ) VALUES ($1,'CLINIC_VERIFIED','ADMIN_ATTESTED',$2,$3,$4,$5,'ADMIN',$6,$7,$8)`,
+      [randomUUID(), f.users.clinician.profileId, adm.admissionId, f.clinicOrg.id, tempAdmin.id, adm.policyVersion, adm.purpose, adm.credentialReference],
+    ));
+
+    const revEntered = signal(), revRelease = signal();
+    const revClient = await f.pool.connect();
+    let revPid;
+    const revTask = (async () => {
+      await revClient.query('BEGIN');
+      revPid = (await revClient.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+      await revClient.query(`UPDATE public.sessions SET revoked_at = clock_timestamp()::timestamptz(3) WHERE id = $1`, [f.actors.patient.sessionId]);
+      revEntered.resolve();
+      await revRelease.promise;
+      await revClient.query('COMMIT');
+    })();
+    await revEntered.promise;
+    const consentBlocked = signal();
+    const consentClient = await f.pool.connect();
+    const consentTask = (async () => {
+      await consentClient.query('BEGIN');
+      const pid = (await consentClient.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+      const watch = waitBlocked(f.pool, pid, revPid).then(() => consentBlocked.resolve());
+      await assert.rejects(
+        consentClient.query(
+          `INSERT INTO public.care_journey_events (
+            id, kind, source, patient_id, clinician_id, journey_id, admission_id, organization_id, booking_id,
+            actor_user_id, actor_role, session_evidence_id, policy_version, scope_version, purpose,
+            notice_version, notice_digest, locale, affirmative
+          ) VALUES ($1,'CONSENT_ACTIVATED','PARTICIPANT',$2,$3,$4,$5,$6,$7,$8,'PATIENT',$9,$10,'cjp-scope.v2',$11,'notice.v1',$12,'en',true)`,
+          [randomUUID(), f.users.patient.profileId, f.users.clinician.profileId, randomUUID(), adm.admissionId, f.clinicOrg.id, bValidVisit.id, f.users.patient.id, f.actors.patient.sessionId, adm.policyVersion, adm.purpose, NOTICE_DIGEST],
+        ),
+        { code: '23514' },
+      );
+      await watch;
+      await consentClient.query('ROLLBACK');
+    })();
+    await consentBlocked.promise;
+    revRelease.resolve();
+    await Promise.all([revTask, consentTask]);
+    revClient.release();
+    consentClient.release();
+
+    // F2: lawful active refresh succeeds and retains earlier CLINIC_VERIFIED event immutably; deactivated scope blocks refresh but permits lawful termination.
+    const refreshCred = randomUUID();
+    const refreshEvId = randomUUID();
+    const cRef = await f.pool.connect();
+    try {
+      await cRef.query('BEGIN');
+      await cRef.query(`SELECT 1 FROM public.users WHERE id=$1 FOR SHARE`, [f.users.clinician.id]);
+      await cRef.query(`SELECT 1 FROM public.organizations WHERE id=$1 FOR SHARE`, [f.clinicOrg.id]);
+      await cRef.query(`SELECT 1 FROM public.organization_memberships WHERE id=$1 FOR SHARE`, [f.membership.id]);
+      await cRef.query(`SELECT 1 FROM public.clinician_directory WHERE id=$1 FOR SHARE`, [f.provider.id]);
+      await cRef.query(`SELECT 1 FROM public.directory_affiliations WHERE id=$1 FOR SHARE`, [f.publication.id]);
+      await cRef.query(
+        `INSERT INTO public.care_journey_events (
+          id, kind, source, clinician_id, admission_id, organization_id,
+          actor_user_id, actor_role, policy_version, purpose, credential_reference
+        ) VALUES ($1,'CLINIC_VERIFIED','ADMIN_ATTESTED',$2,$3,$4,$5,'ADMIN',$6,$7,$8)`,
+        [refreshEvId, f.users.clinician.profileId, adm.admissionId, f.clinicOrg.id, f.users.admin.id, adm.policyVersion, adm.purpose, refreshCred],
+      );
+      const rNow = new Date((await cRef.query('SELECT recorded_at FROM public.care_journey_events WHERE id=$1', [refreshEvId])).rows[0].recorded_at);
+      await cRef.query(
+        `UPDATE public.care_journey_clinic_admissions
+         SET verified_at = $2, valid_until = $3, verification_event_id = $4
+         WHERE id = $1`,
+        [adm.admissionId, rNow, new Date(rNow.getTime() + 60 * 86400 * 1000), refreshEvId],
+      );
+      await cRef.query('COMMIT');
+    } finally {
+      cRef.release();
+    }
+    const verEvents = (await f.pool.query(
+      `SELECT id FROM public.care_journey_events WHERE admission_id=$1 AND kind='CLINIC_VERIFIED'`,
+      [adm.admissionId],
+    )).rows;
+    assert.equal(verEvents.length, 2);
+
+    // Withdraw affiliation -> verification refresh FAILS closed, while lawful admission termination SUCCEEDS.
+    await f.directory.withdrawAffiliation(f.actors.admin, { providerId: f.provider.id, publicationId: f.publication.id });
+    await expectSql23514(f.pool, async c => {
+      const evFail = randomUUID();
+      await c.query(
+        `INSERT INTO public.care_journey_events (
+          id, kind, source, clinician_id, admission_id, organization_id,
+          actor_user_id, actor_role, policy_version, purpose, credential_reference
+        ) VALUES ($1,'CLINIC_VERIFIED','ADMIN_ATTESTED',$2,$3,$4,$5,'ADMIN',$6,$7,$8)`,
+        [evFail, f.users.clinician.profileId, adm.admissionId, f.clinicOrg.id, f.users.admin.id, adm.policyVersion, adm.purpose, refreshCred],
+      );
+      const failNow = new Date((await c.query('SELECT recorded_at FROM public.care_journey_events WHERE id=$1', [evFail])).rows[0].recorded_at);
+      await c.query(
+        `UPDATE public.care_journey_clinic_admissions
+         SET verified_at = $2, valid_until = $3, verification_event_id = $4
+         WHERE id = $1`,
+        [adm.admissionId, failNow, new Date(failNow.getTime() + 90 * 86400 * 1000), evFail],
+      );
+    });
+    const endAdmEv = randomUUID();
+    const cTerm = await f.pool.connect();
+    try {
+      await cTerm.query('BEGIN');
+      await cTerm.query(
+        `INSERT INTO public.care_journey_events (
+          id, kind, source, clinician_id, admission_id, organization_id,
+          actor_user_id, actor_role, policy_version, purpose
+        ) VALUES ($1,'PARTICIPATION_ENDED','PARTICIPANT',$2,$3,$4,$5,'CLINICIAN',$6,$7)`,
+        [endAdmEv, f.users.clinician.profileId, adm.admissionId, f.clinicOrg.id, f.users.clinician.id, adm.policyVersion, adm.purpose],
+      );
+      const eNow = (await cTerm.query('SELECT recorded_at FROM public.care_journey_events WHERE id=$1', [endAdmEv])).rows[0].recorded_at;
+      await cTerm.query(
+        `UPDATE public.care_journey_clinic_admissions SET ended_at = $2, end_event_id = $3 WHERE id = $1`,
+        [adm.admissionId, eNow, endAdmEv],
+      );
+      await cTerm.query('COMMIT');
+    } finally {
+      cTerm.release();
+    }
+    const endedAdmRow = (await f.pool.query('SELECT ended_at FROM public.care_journey_clinic_admissions WHERE id=$1', [adm.admissionId])).rows[0];
+    assert.ok(endedAdmRow.ended_at !== null);
+  }));
+
