@@ -869,7 +869,8 @@ test('M25 hardening enforces F2 refresh scope & termination, F2c actor/session l
       );
       const osv = (await c.query('SELECT status_version FROM public.organizations WHERE id=$1', [f.clinicOrg.id])).rows[0].status_version;
       const br = (await c.query('SELECT end_at FROM public.bookings WHERE id=$1', [b1.id])).rows[0];
-      const tooEarlyStart = new Date(adm.verifiedAt.getTime() - 5000);
+      const admRow = (await c.query('SELECT verified_at FROM public.care_journey_clinic_admissions WHERE id=$1', [adm.admissionId])).rows[0];
+      const tooEarlyStart = new Date(new Date(admRow.verified_at).getTime() - 5000);
       await c.query(
         `INSERT INTO public.care_journeys (
           id, patient_id, patient_user_id, clinician_id, clinician_user_id, organization_id,
@@ -926,7 +927,7 @@ test('M25 hardening enforces F2 refresh scope & termination, F2c actor/session l
       `INSERT INTO public.care_journey_events (
         id, kind, source, clinician_id, admission_id, organization_id,
         actor_user_id, actor_role, policy_version, purpose, credential_reference
-      ) VALUES ($1,'CLINIC_VERIFIED','ADMIN_ATTESTED',$2,$3,$4,$5,'ADMIN',$6,$7,$8)`,
+      ) VALUES ($1,'CLINIC_VERIFIED','PARTICIPANT',$2,$3,$4,$5,'ADMIN',$6,$7,$8)`,
       [randomUUID(), f.users.clinician.profileId, adm.admissionId, f.clinicOrg.id, f.users.admin.id, adm.policyVersion, adm.purpose, randomUUID()],
     ));
     await expectSql23514(f.pool, c => c.query(
@@ -939,7 +940,7 @@ test('M25 hardening enforces F2 refresh scope & termination, F2c actor/session l
 
     // F2d: ANCHOR_REPLACED pointing at an ENDED replacement ANCHOR binding fails closed at commit.
     const slotResched = await f.publish(120);
-    const bResched = await f.reschedule(f.actors.patient, b1, slotResched);
+    const bResched = await f.bookings.reschedule(f.actors.patient, { bookingId: b1.id, expectedVersion: b1.version, slotId: slotResched.id, operationKey: randomUUID() });
     await expectSql23514(f.pool, async c => {
       const rInfo = (await c.query('SELECT slot_id FROM public.bookings WHERE id=$1', [bResched.id])).rows[0];
       await c.query(`UPDATE public.care_journey_bookings SET ended_at = clock_timestamp()::timestamptz(3) WHERE id = $1`, [j1.bindingId]);
@@ -955,21 +956,21 @@ test('M25 hardening enforces F2 refresh scope & termination, F2c actor/session l
       await c.query(`UPDATE public.care_journey_bookings SET ended_at = clock_timestamp()::timestamptz(3) WHERE id = $1`, [endedRepId]);
       await c.query(
         `INSERT INTO public.care_journey_events (
-          id, kind, source, patient_id, clinician_id, journey_id, organization_id, booking_id,
+          id, kind, source, patient_id, clinician_id, journey_id, admission_id, organization_id, booking_id,
           actor_user_id, actor_role, policy_version, scope_version, purpose
-        ) VALUES ($1,'ANCHOR_REPLACED','PARTICIPANT',$2,$3,$4,$5,$6,$7,'PATIENT',$8,$9,$10)`,
-        [randomUUID(), f.users.patient.profileId, f.users.clinician.profileId, j1.journeyId, f.clinicOrg.id, bResched.id, f.users.patient.id, adm.policyVersion, j1.scopeVersion, adm.purpose],
+        ) VALUES ($1,'ANCHOR_REPLACED','PARTICIPANT',$2,$3,$4,$5,$6,$7,$8,'PATIENT',$9,$10,$11)`,
+        [randomUUID(), f.users.patient.profileId, f.users.clinician.profileId, j1.journeyId, adm.admissionId, f.clinicOrg.id, bResched.id, f.users.patient.id, adm.policyVersion, j1.scopeVersion, adm.purpose],
       );
     });
 
     // F2c: inactive user attribution is rejected & concurrent session revocation wait forces post-wait CONSENT_ACTIVATED failure.
     const tempAdmin = await f.identities.createUser({ email: `${randomUUID()}@example.invalid`, passwordHash: f.hash, role: 'ADMIN' });
-    await f.pool.query(`UPDATE public.users SET status = 'SUSPENDED' WHERE id = $1`, [tempAdmin.id]);
+    await f.pool.query(`UPDATE public.users SET status = 'DISABLED' WHERE id = $1`, [tempAdmin.id]);
     await expectSql23514(f.pool, c => c.query(
       `INSERT INTO public.care_journey_events (
         id, kind, source, clinician_id, admission_id, organization_id,
         actor_user_id, actor_role, policy_version, purpose, credential_reference
-      ) VALUES ($1,'CLINIC_VERIFIED','ADMIN_ATTESTED',$2,$3,$4,$5,'ADMIN',$6,$7,$8)`,
+      ) VALUES ($1,'CLINIC_VERIFIED','PARTICIPANT',$2,$3,$4,$5,'ADMIN',$6,$7,$8)`,
       [randomUUID(), f.users.clinician.profileId, adm.admissionId, f.clinicOrg.id, tempAdmin.id, adm.policyVersion, adm.purpose, adm.credentialReference],
     ));
 
@@ -990,7 +991,7 @@ test('M25 hardening enforces F2 refresh scope & termination, F2c actor/session l
     const consentTask = (async () => {
       await consentClient.query('BEGIN');
       const pid = (await consentClient.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
-      const watch = waitBlocked(f.pool, pid, revPid).then(() => consentBlocked.resolve());
+      const watch = waitBlocked(f.pool, pid, 4000, revPid).then(() => consentBlocked.resolve());
       await assert.rejects(
         consentClient.query(
           `INSERT INTO public.care_journey_events (
@@ -1012,7 +1013,7 @@ test('M25 hardening enforces F2 refresh scope & termination, F2c actor/session l
     consentClient.release();
 
     // F2: lawful active refresh succeeds and retains earlier CLINIC_VERIFIED event immutably; deactivated scope blocks refresh but permits lawful termination.
-    const refreshCred = randomUUID();
+    const refreshCred = adm.credentialReference;
     const refreshEvId = randomUUID();
     const cRef = await f.pool.connect();
     try {
@@ -1026,7 +1027,7 @@ test('M25 hardening enforces F2 refresh scope & termination, F2c actor/session l
         `INSERT INTO public.care_journey_events (
           id, kind, source, clinician_id, admission_id, organization_id,
           actor_user_id, actor_role, policy_version, purpose, credential_reference
-        ) VALUES ($1,'CLINIC_VERIFIED','ADMIN_ATTESTED',$2,$3,$4,$5,'ADMIN',$6,$7,$8)`,
+        ) VALUES ($1,'CLINIC_VERIFIED','PARTICIPANT',$2,$3,$4,$5,'ADMIN',$6,$7,$8)`,
         [refreshEvId, f.users.clinician.profileId, adm.admissionId, f.clinicOrg.id, f.users.admin.id, adm.policyVersion, adm.purpose, refreshCred],
       );
       const rNow = new Date((await cRef.query('SELECT recorded_at FROM public.care_journey_events WHERE id=$1', [refreshEvId])).rows[0].recorded_at);
@@ -1054,7 +1055,7 @@ test('M25 hardening enforces F2 refresh scope & termination, F2c actor/session l
         `INSERT INTO public.care_journey_events (
           id, kind, source, clinician_id, admission_id, organization_id,
           actor_user_id, actor_role, policy_version, purpose, credential_reference
-        ) VALUES ($1,'CLINIC_VERIFIED','ADMIN_ATTESTED',$2,$3,$4,$5,'ADMIN',$6,$7,$8)`,
+        ) VALUES ($1,'CLINIC_VERIFIED','PARTICIPANT',$2,$3,$4,$5,'ADMIN',$6,$7,$8)`,
         [evFail, f.users.clinician.profileId, adm.admissionId, f.clinicOrg.id, f.users.admin.id, adm.policyVersion, adm.purpose, refreshCred],
       );
       const failNow = new Date((await c.query('SELECT recorded_at FROM public.care_journey_events WHERE id=$1', [evFail])).rows[0].recorded_at);

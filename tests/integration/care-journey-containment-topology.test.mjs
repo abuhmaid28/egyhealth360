@@ -418,9 +418,9 @@ test('Stage A0 non-superuser containment topology, effective ACL inventory, sess
     });
     const m25Permissions = (await ownerPool.query(`
       SELECT p.prosecdef, p.proconfig, has_function_privilege('public', p.oid, 'EXECUTE') AS public_execute,
-        has_function_privilege($2, p.oid, 'EXECUTE') AS legacy_execute,
-        has_function_privilege($3, p.oid, 'EXECUTE') AS successor_execute,
-        has_function_privilege($4, p.oid, 'EXECUTE') AS restricted_execute
+        has_function_privilege($1, p.oid, 'EXECUTE') AS legacy_execute,
+        has_function_privilege($2, p.oid, 'EXECUTE') AS successor_execute,
+        has_function_privilege($3, p.oid, 'EXECUTE') AS restricted_execute
       FROM pg_proc AS p WHERE p.oid = 'public.cjp_event_completeness()'::regprocedure`,
       [legacyRole, successorRole, restrictedRole])).rows[0];
     assert.deepEqual(m25Permissions, {
@@ -939,7 +939,7 @@ test('Stage A0 non-superuser containment topology, effective ACL inventory, sess
             return r;
           });
         }
-        if (wHeld && /FROM public\.care_journeys/.test(q.text) && /FOR SHARE/.test(q.text)) {
+        if (wHeld && /FROM public\.users/.test(q.text) && /FOR NO KEY UPDATE/.test(q.text)) {
           gPid = q.pid;
           gReady.resolve();
         }
