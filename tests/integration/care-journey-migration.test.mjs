@@ -1089,4 +1089,3 @@ test('M25 hardening enforces F2 refresh scope & termination, F2c actor/session l
     const endedAdmRow = (await f.pool.query('SELECT ended_at FROM public.care_journey_clinic_admissions WHERE id=$1', [adm.admissionId])).rows[0];
     assert.ok(endedAdmRow.ended_at !== null);
   }));
-
