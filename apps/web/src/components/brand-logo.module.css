@@ -1,11 +1,142 @@
-.logo { display: inline-block; inline-size: 220px; max-inline-size: 100%; vertical-align: middle; line-height: 0; flex-shrink: 0; }
-.logo picture { display: block; }
-.logo img { display: block; inline-size: 100%; block-size: auto; }
-.logo .dark { display: none; }
-:global(html[data-frontend-v2-theme="dark"]) .logo .light { display: none; }
-:global(html[data-frontend-v2-theme="dark"]) .logo .dark { display: block; }
-@media (prefers-color-scheme: dark) {
-  :global(html:not([data-frontend-v2-theme="light"])) .logo .light { display: none; }
-  :global(html:not([data-frontend-v2-theme="light"])) .logo .dark { display: block; }
+.logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  inline-size: fit-content;
+  max-inline-size: min(190px, 100%);
+  vertical-align: middle;
+  line-height: 1.25;
+  white-space: nowrap;
+  text-decoration: none;
+  flex-shrink: 0;
 }
-@media (max-width: 480px) { .logo { inline-size: 168px; } }
+
+.logo[dir="rtl"] {
+  line-height: 1.35;
+  letter-spacing: 0;
+}
+
+.mark {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  inline-size: 28px;
+  block-size: 28px;
+  border-radius: 9px;
+  flex-shrink: 0;
+  background: linear-gradient(135deg, #6240b8 0%, #4e2fa1 100%);
+  border: 1.5px solid #6240b8;
+  box-sizing: border-box;
+}
+
+.markPulse {
+  display: block;
+  inline-size: 14px;
+  block-size: 14px;
+  border-radius: 50%;
+  border: 2.25px solid #ffffff;
+  border-inline-end-color: #ffb88b;
+  transform: rotate(-20deg);
+  box-sizing: border-box;
+}
+
+.markNode {
+  position: absolute;
+  inset-block-start: -3px;
+  inset-inline-end: -3px;
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 50%;
+  background: #ffb88b;
+  border: 1.5px solid var(--eh-bg-surface, var(--v2-surface, #ffffff));
+  box-sizing: border-box;
+}
+
+.wordmark {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.28em;
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  text-decoration: none;
+}
+
+.logo[dir="rtl"] .wordmark {
+  font-size: 1rem;
+  letter-spacing: 0;
+}
+
+.brandName {
+  color: var(--eh-ink-primary, var(--v2-ink, #17142b));
+}
+
+.brandNum {
+  color: var(--eh-ink-accent, var(--v2-action, #6240b8));
+}
+
+:global(html[data-frontend-v2-theme="dark"]) .brandNum {
+  color: #ffb88b;
+}
+
+@media (prefers-color-scheme: dark) {
+  :global(html:not([data-frontend-v2-theme="light"])) .brandNum {
+    color: #ffb88b;
+  }
+}
+
+@media (max-width: 480px) {
+  .logo {
+    gap: 0.38rem;
+    max-inline-size: min(168px, 100%);
+  }
+
+  .mark {
+    inline-size: 24px;
+    block-size: 24px;
+    border-radius: 7.5px;
+  }
+
+  .markPulse {
+    inline-size: 12px;
+    block-size: 12px;
+    border-width: 2px;
+  }
+
+  .markNode {
+    inline-size: 7px;
+    block-size: 7px;
+    inset-block-start: -2.5px;
+    inset-inline-end: -2.5px;
+  }
+
+  .wordmark {
+    font-size: 0.9rem;
+  }
+
+  .logo[dir="rtl"] .wordmark {
+    font-size: 0.88rem;
+  }
+}
+
+@media (forced-colors: active) {
+  .mark {
+    background: Canvas;
+    border: 2px solid CanvasText;
+  }
+
+  .markPulse {
+    border-color: CanvasText;
+    border-inline-end-color: Highlight;
+  }
+
+  .markNode {
+    background: Highlight;
+    border-color: CanvasText;
+  }
+
+  .brandName,
+  .brandNum {
+    color: CanvasText;
+  }
+}

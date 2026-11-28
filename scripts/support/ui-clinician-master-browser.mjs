@@ -1,7 +1,6 @@
 /** Synthetic HTTP presentation proof through the current Live adapters, never real persistence proof. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createHash } from "node:crypto";
 import ts from "typescript";
 import { myCareDemoState } from "./ui-my-care-browser.mjs";
 
@@ -248,9 +247,8 @@ export async function clinicianMasterPage(
   return { page, state };
 }
 
-// Independent approved asset identities; never derive expected hashes from the
-// candidate's files. Verification is read-only and must not activate Home while
-// an editor or an uncertain clinical command belongs to this consultation.
+// Historical excluded DP02 #158 asset provenance; retained for negative GET/HEAD 404 verification.
+// Verification is read-only and must not activate Home while an editor or an uncertain clinical command belongs to this consultation.
 const dp02Hashes = {
   "compact-ar-dark": "bbed526c401f31fefdd1b98d8ab62c64663f2b03b1b8b0ef24a5f81498ea922d",
   "compact-ar-light": "d83098460ac57d43801314dd5a8f96fa40b72268ae27893b302a0661e8ca89ff",
@@ -269,49 +267,40 @@ async function assertClinicianBrand(page) {
   assert.equal(await home.count(), 1, "One accessible Doctor home brand");
   assert.equal(await home.getAttribute("href"), "/doctor");
   assert.ok(await home.isVisible());
-  const logo = home.locator("[data-dp02-logo]");
+  assert.equal(await root.locator("[data-dp02-logo]").count(), 0, "Obsolete DP02 selector must be absent");
+  const logo = home.locator("[data-clean-room-brand]");
   assert.equal(await logo.count(), 1);
   assert.equal(await logo.getAttribute("aria-hidden"), "true");
-  const state = await logo.evaluate(() => {
+  const state = await logo.evaluate((el) => {
     const html = globalThis.document.documentElement;
-    return { locale: html.lang, theme: html.getAttribute("data-frontend-v2-theme") ?? (globalThis.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"), compact: globalThis.innerWidth <= 480 };
+    const rect = el.getBoundingClientRect();
+    return {
+      locale: html.lang,
+      dir: el.getAttribute("dir"),
+      text: (el.innerText || "").trim(),
+      width: rect.width,
+      height: rect.height,
+      theme: html.getAttribute("data-frontend-v2-theme") ?? (globalThis.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"),
+      compact: globalThis.innerWidth <= 480,
+    };
   });
   assert.ok(["en", "ar"].includes(state.locale));
   assert.ok(["light", "dark"].includes(state.theme));
-  assert.equal(await logo.locator("picture").count(), 2);
-  assert.equal(await logo.locator("img").count(), 2);
-  assert.equal(await logo.locator("picture:visible img").count(), 1);
-  for (const [index, theme] of ["light", "dark"].entries()) {
-    const picture = logo.locator("picture").nth(index), image = picture.locator("img");
-    assert.equal(await image.getAttribute("src"), `/brand/dp02/primary-${state.locale}-${theme}.svg`);
-    assert.equal(await image.getAttribute("alt"), "");
-    assert.equal(await picture.locator("source").count(), 1);
-    assert.equal(await picture.locator("source").getAttribute("media"), "(max-width: 480px)");
-    assert.equal(await picture.locator("source").getAttribute("srcset"), `/brand/dp02/compact-${state.locale}-${theme}.svg`);
+  assert.equal(state.dir, state.locale === "ar" ? "rtl" : "ltr");
+  assert.ok(state.width >= 100 && state.height >= 20, JSON.stringify(state));
+  assert.ok(state.text.includes("360") && state.text.includes(state.locale === "ar" ? "إيجي هيلث" : "EgyHealth"), JSON.stringify(state));
+  for (const theme of ["light", "dark"]) {
     const variant = `${state.compact ? "compact" : "primary"}-${state.locale}-${theme}`;
+    assert.ok(dp02Hashes[variant], `Known excluded DP02 key: ${variant}`);
     const asset = new URL(`/brand/dp02/${variant}.svg`, beforeURL);
     assert.equal(asset.protocol, "http:");
     assert.ok(["127.0.0.1", "localhost"].includes(asset.hostname), "Local synthetic verification only");
-    const response = await page.request.get(asset.href, { maxRedirects: 0 });
-    assert.equal(response.status(), 200);
-    const bytes = await response.body();
-    assert.equal(createHash("sha256").update(bytes).digest("hex"), dp02Hashes[variant]);
-    assert.match(bytes.toString("utf8"), /viewBox="0 0 780 145"/);
-    if (theme === state.theme) {
-      const visible = await image.evaluate(img => {
-        const b = img.getBoundingClientRect();
-        return { src: img.currentSrc, width: b.width, height: b.height, loaded: img.complete && img.naturalWidth > 0 };
-      });
-      assert.equal(visible.src, asset.href);
-      assert.ok(visible.loaded && visible.width >= 100 && visible.height >= 20);
-      assert.ok(Math.abs(visible.height - visible.width * 145 / 780) <= 1 / 64, "Source-exact SVG geometry");
+    for (const method of ["get", "head"]) {
+      const response = await page.request[method](asset.href, { maxRedirects: 0 });
+      assert.equal(response.status(), 404, `Excluded DP02 ${variant} must return 404 ${method.toUpperCase()}`);
     }
   }
-  assert.ok(await root.evaluate(el => {
-    const homeLogo = el.querySelector('header a[href="/doctor"] [data-dp02-logo]');
-    return [...el.querySelectorAll("img")].every(img => homeLogo?.contains(img));
-  }), "No clinical/content images outside the verified header lockup");
-  assert.equal(await root.locator("img").count(), 2, "Only the two verified theme images");
+  assert.equal(await root.locator("img").count(), 0, "No clinical/content or DP02 images anywhere in Clinician workspace");
   assert.equal(page.url(), beforeURL, "Brand verification never leaves the active consultation");
   assert.ok(await page.locator(".documentation-content textarea").first().evaluate((el, original) => el === original, editor), "Brand verification preserves editor identity");
 }

@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { createHash } from "node:crypto";
 import ts from "typescript";
 
 function moduleValue(path) {
@@ -88,9 +87,8 @@ const booking = {
 };
 
 // Controlled browser measurements, not a WCAG certification or hosted/clinical acceptance.
-// Independent constants from the approved source-exact DP02 handoff, not hashes
-// computed from whatever happens to be in the candidate's public directory.
-const dp02Hashes = {
+// Historical excluded DP02 #158 asset provenance; retained solely to verify GET/HEAD 404 absence.
+const excludedDp02Hashes = {
   "compact-ar-dark": "bbed526c401f31fefdd1b98d8ab62c64663f2b03b1b8b0ef24a5f81498ea922d",
   "compact-ar-light": "d83098460ac57d43801314dd5a8f96fa40b72268ae27893b302a0661e8ca89ff",
   "compact-en-dark": "6ad7f9b61b1a43308e16e8d0a6a4bf80c389bac29d46d292eef938af8e2120c3",
@@ -106,32 +104,32 @@ export async function verifyDp02Brand(page, locale) {
   const link = page.getByRole("link", { name: "EgyHealth 360", exact: true });
   assert.equal(await link.count(), 1);
   assert.equal(await link.getAttribute("href"), homes[role]);
-  assert.equal(await link.locator("[data-dp02-logo]").getAttribute("aria-hidden"), "true");
-  const rendered = await link.locator("picture:visible img").evaluate(async img => {
-    await img.decode();
-    const r = img.getBoundingClientRect();
+  assert.equal(await page.locator("[data-dp02-logo]").count(), 0, "Obsolete DP02 selector must be absent");
+  const brand = link.locator("[data-clean-room-brand]");
+  assert.equal(await brand.count(), 1);
+  assert.equal(await brand.getAttribute("aria-hidden"), "true");
+  assert.equal(await brand.getAttribute("dir"), locale === "ar" ? "rtl" : "ltr");
+  assert.equal(await link.locator("img").count(), 0, "Clean-room BrandLogo uses zero raster/SVG image requests");
+  const rendered = await brand.evaluate((el) => {
+    const r = el.getBoundingClientRect();
     const theme = globalThis.document.documentElement.getAttribute("data-frontend-v2-theme") ?? (globalThis.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-    return { src: img.currentSrc, width: r.width, height: r.height, naturalWidth: img.naturalWidth, naturalHeight: img.naturalHeight, theme, compact: globalThis.innerWidth <= 480, alt: img.alt };
+    return { text: (el.innerText || "").trim(), width: r.width, height: r.height, theme, compact: globalThis.innerWidth <= 480 };
   });
+  assert.ok(rendered.width >= 100 && rendered.height >= 20, JSON.stringify(rendered));
+  assert.ok(rendered.text.includes("360") && rendered.text.includes(locale === "ar" ? "إيجي هيلث" : "EgyHealth"), JSON.stringify(rendered));
   const variant = `${rendered.compact ? "compact" : "primary"}-${locale}-${rendered.theme}`;
-  const asset = new URL(`/brand/dp02/${variant}.svg`, page.url());
-  assert.ok(["127.0.0.1", "localhost"].includes(asset.hostname), "Brand verification is local-only");
-  assert.equal(rendered.src, asset.href);
-  assert.equal(rendered.alt, "");
-  assert.ok(rendered.width >= 100 && rendered.height >= 20 && rendered.naturalWidth > 0, JSON.stringify({ variant, width: rendered.width, height: rendered.height }));
-  const response = await page.request.get(asset.href, { maxRedirects: 0 });
-  assert.equal(response.status(), 200);
-  const bytes = await response.body();
-  assert.equal(createHash("sha256").update(bytes).digest("hex"), dp02Hashes[variant]);
-  assert.match(bytes.toString("utf8"), /viewBox="0 0 780 145"/);
-  // Dimensionless SVG naturalHeight is integer-rounded (300x56), not the
-  // artwork's exact780:145 geometry. Allow only one CSS layout quantum.
-  assert.ok(Math.abs(rendered.height - rendered.width * 145 / 780) <= 1 / 64, "Original verified SVG aspect ratio");
+  assert.ok(excludedDp02Hashes[variant], `Known excluded provenance key: ${variant}`);
+  const excludedAsset = new URL(`/brand/dp02/${variant}.svg`, page.url());
+  assert.ok(["127.0.0.1", "localhost"].includes(excludedAsset.hostname), "Brand verification is local-only");
+  for (const method of ["get", "head"]) {
+    const response = await page.request[method](excludedAsset.href, { maxRedirects: 0 });
+    assert.equal(response.status(), 404, `Excluded DP02 ${variant} must return 404 ${method.toUpperCase()}`);
+  }
   await link.focus();
   assert.equal(await link.evaluate(el => el === globalThis.document.activeElement), true);
   await link.press("Enter");
-  await page.waitForURL(asset.origin + homes[role]);
-  return { variant, sha256: dp02Hashes[variant], width: rendered.width, height: rendered.height, accessibleHomeLink: true };
+  await page.waitForURL(excludedAsset.origin + homes[role]);
+  return { variant: `clean-room-${variant}`, excludedDp02Status: 404, width: rendered.width, height: rendered.height, accessibleHomeLink: true };
 }
 async function measurePresentation(page, locale) {
   const cdp = await page.context().newCDPSession(page);

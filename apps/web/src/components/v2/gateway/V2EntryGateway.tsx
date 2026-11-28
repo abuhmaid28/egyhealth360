@@ -10,7 +10,6 @@ import {
   FoundationIcon,
   FoundationScope,
   useFoundationTheme,
-  verifyPublicAssetPath,
   type FoundationIconName,
 } from "../foundation/index";
 import styles from "./gateway.module.css";
@@ -93,7 +92,6 @@ export function V2EntryGateway({
   const [busyRole, setBusyRole] = useState<Role | null>(null);
   const [error, setError] = useState("");
   const ar = locale === "ar";
-  const careSceneSrc = verifyPublicAssetPath("/visual-recovery/care-encounter.webp");
 
   async function launch(role: Role) {
     setError("");
@@ -177,13 +175,31 @@ export function V2EntryGateway({
               </a>
             </div>
             <div className={styles.previewFrame}>
-              <img
-                src={careSceneSrc}
-                alt={ar ? "مشهد توضيحي اصطناعي لاستشارة طبية" : "Synthetic care encounter visual preview"}
+              <svg
+                viewBox="0 0 76 56"
                 width={76}
                 height={56}
+                aria-hidden="true"
                 className={styles.previewThumb}
-              />
+              >
+                <defs>
+                  <linearGradient id="ehPreviewThumbBg" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stopColor="#261b4d" />
+                    <stop offset="100%" stopColor="#140f26" />
+                  </linearGradient>
+                </defs>
+                <rect width="76" height="56" rx="10" fill="url(#ehPreviewThumbBg)" />
+                <circle cx="56" cy="18" r="14" fill="#613dc8" fillOpacity="0.34" />
+                <circle cx="56" cy="18" r="6" fill="#ffb88b" fillOpacity="0.85" />
+                <path
+                  d="M10 36h16l6-12 7 18 6-10 5 4h16"
+                  fill="none"
+                  stroke="#a78bfa"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
               <div className={styles.previewCaption}>
                 <strong>{ar ? "جلسة تجريبية محلية بالكامل" : "Browser-scoped synthetic session"}</strong>
                 <span>
@@ -198,11 +214,6 @@ export function V2EntryGateway({
           <div
             className={styles.heroVisualPane}
             aria-hidden="true"
-            style={{
-              backgroundImage: `linear-gradient(180deg, rgba(14,11,26,0.22), rgba(14,11,26,0.65)), url("${careSceneSrc}")`,
-              backgroundSize: "cover",
-              backgroundPosition: "center",
-            }}
           >
             <FoundationHeroVisual locale={locale} className={styles.heroSvg} />
           </div>

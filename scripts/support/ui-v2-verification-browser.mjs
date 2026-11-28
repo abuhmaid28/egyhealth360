@@ -188,16 +188,40 @@ async function runSuite(kind) {
       contentSecurityPolicy: rootRes.headers.get("content-security-policy"),
       permissionsPolicy: rootRes.headers.get("permissions-policy"),
     };
-    const badFoundationGet = await fetch(`${origin}/v2-foundation/unapproved.webp`);
-    const badFoundationHead = await fetch(`${origin}/v2-foundation/unapproved.webp`, { method: "HEAD" });
-    const badRecoveryGet = await fetch(`${origin}/visual-recovery/unapproved.webp`);
-    assert.equal(badFoundationGet.status, 404, "/v2-foundation/* must return 404 GET");
-    assert.equal(badFoundationHead.status, 404, "/v2-foundation/* must return 404 HEAD");
-    assert.equal(badRecoveryGet.status, 404, "/visual-recovery/* missing asset must return 404");
+    const excluded158Paths = [
+      "/brand/dp02/primary-en-light.svg",
+      "/brand/dp02/primary-en-dark.svg",
+      "/brand/dp02/primary-ar-light.svg",
+      "/brand/dp02/primary-ar-dark.svg",
+      "/brand/dp02/compact-en-light.svg",
+      "/brand/dp02/compact-en-dark.svg",
+      "/brand/dp02/compact-ar-light.svg",
+      "/brand/dp02/compact-ar-dark.svg",
+      "/visual-recovery/care-encounter.webp",
+      "/visual-recovery/mariam.webp",
+      "/visual-recovery/omar.webp",
+      "/visual-recovery/sara.webp",
+    ];
+    for (const p of [
+      ...excluded158Paths,
+      "/v2-foundation/unapproved.webp",
+      "/visual-recovery/unapproved.webp",
+      "/brand/dp02/untrusted.svg",
+    ]) {
+      const getRes = await fetch(`${origin}${p}`);
+      const headRes = await fetch(`${origin}${p}`, { method: "HEAD" });
+      assert.equal(getRes.status, 404, `${p} must return 404 GET`);
+      assert.equal(headRes.status, 404, `${p} must return 404 HEAD`);
+    }
+    const imgOptRes = await fetch(
+      `${origin}/_next/image?url=${encodeURIComponent("/visual-recovery/care-encounter.webp")}&w=640&q=75`,
+    );
+    assert.notEqual(imgOptRes.status, 200, "Image optimizer must never return 200 for excluded asset");
     summary.security.negative404 = {
-      v2FoundationGet: badFoundationGet.status,
-      v2FoundationHead: badFoundationHead.status,
-      visualRecoveryGet: badRecoveryGet.status,
+      excluded158Count: excluded158Paths.length,
+      excluded158All404GetAndHead: true,
+      unapprovedPaths404: true,
+      imageOptimizerStatus: imgOptRes.status,
     };
 
     browser = await chromium.launch({
@@ -306,26 +330,30 @@ async function runSuite(kind) {
       summary.remediation.f02QueryOptInLifecycle = "PASS";
     }
 
-    // 2. F-09 Gateway failed-image probe across Dark, Light, and System (preview build)
+    // 2. Clean-room Gateway hero background check across Dark, Light, and System (preview build)
     if (isPreview) {
       for (const scheme of ["dark", "light", "no-preference"]) {
-        const failImgCtx = await browser.newContext({
+        const heroCtx = await browser.newContext({
           viewport: { width: 1440, height: 900 },
           colorScheme: scheme,
         });
-        const failImgPage = await failImgCtx.newPage();
-        await failImgPage.route("**/care-encounter.webp", (route) => route.abort());
-        await failImgPage.goto(origin, { waitUntil: "networkidle" });
+        const heroPage = await heroCtx.newPage();
+        await heroPage.goto(origin, { waitUntil: "networkidle" });
         if (scheme === "light") {
-          await failImgPage.locator("[data-v2-gateway] summary").click();
-          await failImgPage.locator(".v2-theme-switch select").selectOption("light");
-          await failImgPage.waitForTimeout(80);
+          await heroPage.locator("[data-v2-gateway] summary").click();
+          await heroPage.locator(".v2-theme-switch select").selectOption("light");
+          await heroPage.waitForTimeout(80);
         }
-        const paneBg = await failImgPage
+        const paneStyle = await heroPage
           .locator('[data-v2-gateway] [aria-labelledby="entry-title"] > div[aria-hidden="true"]')
-          .evaluate((el) => globalThis.getComputedStyle(el).backgroundColor);
-        assert.equal(paneBg, "rgb(20, 15, 38)", `Hero visual pane dark fallback must hold in ${scheme}: ${paneBg}`);
-        await failImgCtx.close();
+          .evaluate((el) => {
+            const st = globalThis.getComputedStyle(el);
+            return { bg: st.backgroundColor, bgImage: st.backgroundImage, svgCount: el.querySelectorAll("svg").length };
+          });
+        assert.equal(paneStyle.bg, "rgb(20, 15, 38)", `Hero visual pane dark canvas must hold in ${scheme}: ${paneStyle.bg}`);
+        assert.equal(paneStyle.bgImage, "none", `Hero visual pane must have no external/photo background in ${scheme}`);
+        assert.equal(paneStyle.svgCount, 1, `Hero visual pane must render clean-room FoundationHeroVisual SVG in ${scheme}`);
+        await heroCtx.close();
       }
       summary.remediation.f09HeroDarkFallback = "PASS";
     }
@@ -362,13 +390,17 @@ async function runSuite(kind) {
       assert.equal(await page.getByRole("textbox").count(), 2, "Normal build must preserve Live login inputs");
     }
 
-    // Verify visible DP02 mark and assets load cleanly after hydration
+    // Verify clean-room brand mark renders cleanly and zero broken or excluded #158 images exist
     await page.waitForFunction(() => {
-      const visibleImgs = Array.from(globalThis.document.querySelectorAll("img")).filter((img) => {
-        const r = img.getBoundingClientRect();
-        return r.width > 0 && r.height > 0;
+      const brand = globalThis.document.querySelector("[data-clean-room-brand]");
+      if (!brand) return false;
+      const br = brand.getBoundingClientRect();
+      if (br.width < 100 || br.height < 20) return false;
+      const imgs = Array.from(globalThis.document.querySelectorAll("img"));
+      return imgs.every((img) => {
+        const src = img.currentSrc || img.getAttribute("src") || "";
+        return !src.includes("/brand/dp02/") && !src.includes("/visual-recovery/") && img.complete && img.naturalWidth > 0;
       });
-      return visibleImgs.length > 0 && visibleImgs.every((img) => img.complete && img.naturalWidth > 0);
     });
 
     // Verify Negative Mutation Canary for contrast scanner

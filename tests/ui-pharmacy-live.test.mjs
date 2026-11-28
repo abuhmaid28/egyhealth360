@@ -57,9 +57,12 @@ test('Combined keeps all original pins and reviewed overlays and bounds S0 activ
  const expressiveDoctorOverlay = JSON.parse(inherited.match(/const expressiveDoctorOverlay = (\{[\s\S]*?\n\});/)[1]);
  const qaRecoveryOverlay = JSON.parse(inherited.match(/const qaRecoveryOverlay = (\{[\s\S]*?\n\});/)[1]);
  const safeDemoPreviewOverlay = JSON.parse(inherited.match(/const safeDemoPreviewOverlay = (\{[\s\S]*?\n\});/)[1]);
+ const ap05CleanRoomOverlay = JSON.parse(inherited.match(/const ap05CleanRoomOverlay = (\{[\s\S]*?\n\});/)[1]);
  assert.deepEqual(Object.keys(qaRecoveryOverlay), ['scripts/support/ui-v2-patient-doctor-browser.mjs']);
  assert.equal(visualRecovery['scripts/support/ui-v2-patient-doctor-browser.mjs'], 'b8a19cd02beb019ff9d1314a2955e5406a36cf6c');
  assert.deepEqual(Object.keys(safeDemoPreviewOverlay), ['apps/web/src/components/application.tsx']);
+ assert.equal(safeDemoPreviewOverlay['apps/web/src/components/application.tsx'], '7443088fcb433a1765cbaab6f4735188fd8b61c1');
+ assert.deepEqual(Object.keys(ap05CleanRoomOverlay), ['apps/web/src/components/application.tsx']);
  assert.equal(visualRecovery['apps/web/src/components/application.tsx'], '5327813efdddf753b522bb36a36b3e73ebea8931');
  assert.deepEqual(Object.keys(expressiveDoctorOverlay), ['apps/web/src/components/doctor.tsx']);
  assert.equal(expressiveDoctorOverlay['apps/web/src/components/doctor.tsx'].mode, '100644');
@@ -69,7 +72,7 @@ test('Combined keeps all original pins and reviewed overlays and bounds S0 activ
  assert.equal(pinned.filter(p=>!changed.has(p.path)).length,37);
  for(const row of pinned) {
    const bytes=readFileSync(row.path);
-   assert.equal(createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex'),safeDemoPreviewOverlay[row.path]??qaRecoveryOverlay[row.path]??expressiveDoctorOverlay[row.path]?.blob??expressiveDiscoveryOverlay[row.path]??visualRecovery[row.path]??overlays[row.path]??row.blob,row.path);
+   assert.equal(createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex'),ap05CleanRoomOverlay[row.path]??safeDemoPreviewOverlay[row.path]??qaRecoveryOverlay[row.path]??expressiveDoctorOverlay[row.path]?.blob??expressiveDiscoveryOverlay[row.path]??visualRecovery[row.path]??overlays[row.path]??row.blob,row.path);
    assert.equal(statSync(row.path).mode&0o111?"100755":"100644",row.mode,row.path);
  }
  const transport=readFileSync('apps/web/src/lib/api/pharmacy-live.ts','utf8');assert.match(transport,/from '\.\/pharmacy-read'/);

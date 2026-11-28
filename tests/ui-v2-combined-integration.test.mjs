@@ -263,7 +263,10 @@ const qaRecoveryOverlay = {
 const safeDemoPreviewOverlay = {
   "apps/web/src/components/application.tsx": "7443088fcb433a1765cbaab6f4735188fd8b61c1"
 };
-test("Combined pins and historical P2 overlays are retained, with explicit Visual Recovery overrides", () => {
+const ap05CleanRoomOverlay = {
+  "apps/web/src/components/application.tsx": "8507a9af9250c6adabd3fd25a5a3cc2c0668eca2"
+};
+test("Combined pins and historical P2 overlays are retained, with explicit Visual Recovery and AP05 clean-room overrides", () => {
   assert.equal(pinned.length,44);assert.equal(Object.keys(overlays).length,7);
   assert.equal(pinned.filter(r=>!Object.hasOwn(overlays,r.path)).length,37);
   assert.equal(pinned.filter(r=>r.path.endsWith(".png")).length,17);
@@ -277,8 +280,10 @@ test("Combined pins and historical P2 overlays are retained, with explicit Visua
   assert.deepEqual(Object.keys(qaRecoveryOverlay), ["scripts/support/ui-v2-patient-doctor-browser.mjs"]);
   assert.equal(visualRecoveryOverlays["scripts/support/ui-v2-patient-doctor-browser.mjs"], "b8a19cd02beb019ff9d1314a2955e5406a36cf6c");
   assert.deepEqual(Object.keys(safeDemoPreviewOverlay), ["apps/web/src/components/application.tsx"]);
+  assert.equal(safeDemoPreviewOverlay["apps/web/src/components/application.tsx"], "7443088fcb433a1765cbaab6f4735188fd8b61c1");
+  assert.deepEqual(Object.keys(ap05CleanRoomOverlay), ["apps/web/src/components/application.tsx"]);
   assert.equal(visualRecoveryOverlays["apps/web/src/components/application.tsx"], "5327813efdddf753b522bb36a36b3e73ebea8931");
-  for(const r of pinned){const bytes=readFileSync(r.path);const hash=createHash("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");assert.equal(hash,safeDemoPreviewOverlay[r.path]??qaRecoveryOverlay[r.path]??expressiveDoctorOverlay[r.path]?.blob??expressiveDiscoveryOverlay[r.path]??visualRecoveryOverlays[r.path]??overlays[r.path]??r.blob,r.path);assert.equal(statSync(r.path).mode&0o111?"100755":"100644",r.mode,r.path);}
+  for(const r of pinned){const bytes=readFileSync(r.path);const hash=createHash("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");assert.equal(hash,ap05CleanRoomOverlay[r.path]??safeDemoPreviewOverlay[r.path]??qaRecoveryOverlay[r.path]??expressiveDoctorOverlay[r.path]?.blob??expressiveDiscoveryOverlay[r.path]??visualRecoveryOverlays[r.path]??overlays[r.path]??r.blob,r.path);assert.equal(statSync(r.path).mode&0o111?"100755":"100644",r.mode,r.path);}
 });
 const webRequire = createRequire(resolve("apps/web/package.json"));
 const React = webRequire("react");

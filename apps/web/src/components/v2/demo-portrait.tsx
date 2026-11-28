@@ -1,44 +1,40 @@
-import Image from "next/image";
-import { useState } from "react";
-import { useLocale } from "../../lib/i18n/context";
 import { useApp } from "../context";
-import { Avatar } from "../ui";
-import styles from "./visual-recovery.module.css";
 import expressive from "./patient-discovery-signature.module.css";
 
-const portraits = new Map([
-  ["mariam-hassan", "mariam"],
-  ["omar-khaled", "omar"],
-  ["sara-adel", "sara"],
-]);
+const HONORIFIC_PREFIX_RE =
+  /^(?:(?:dr\.?|doctor|د\.?|دكتور|الدكتور|دكتورة|الدكتورة|طبيب|طبيبة)(?:\s+|$))+/iu;
 
-/** Illustrative matches for the three fictional fixtures. Live names never select a portrait. */
-export function ProviderPortrait({ providerId, name, discovery = false }: { providerId: string; name: string; discovery?: boolean }) {
-  const { api, session } = useApp();
-  const { locale } = useLocale();
-  const portrait = api.mode === "demo" && session.mode === "demo" && portraits.get(providerId);
-  if (discovery && api.mode === "demo" && session.mode === "demo") {
-    return <DiscoveryPortrait key={providerId} portrait={portrait || undefined} name={name} />;
-  }
-  if (!portrait) return <Avatar name={name} large />;
-  return (
-    <figure className={styles.portrait}>
-      <Image src={`/visual-recovery/${portrait}.webp`} alt="" width={448} height={448} unoptimized />
-      <figcaption>{locale === "ar" ? "صورة توضيحية لشخصية تجريبية" : "Illustrative demo portrait"}</figcaption>
-    </figure>
-  );
+function extractInitials(name: string): string {
+  const words = name
+    .normalize("NFC")
+    .trim()
+    .replace(HONORIFIC_PREFIX_RE, "")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2);
+  const letters = words.map((word) => Array.from(word)[0]?.toUpperCase() ?? "").join("");
+  return letters || "EH";
 }
 
-function DiscoveryPortrait({ portrait, name }: { portrait?: string; name: string }) {
-  const [failed, setFailed] = useState(false);
-  const initials = name.replace(/^(?:Dr\.|د\.)\s*/i, "").trim().split(/\s+/)
-    .slice(0, 2).map((word) => Array.from(word)[0] ?? "").join("");
+/** Accessible clean-room initials avatar for synthetic provider cards and profiles. */
+export function ProviderPortrait({ providerId, name, discovery = false }: { providerId: string; name: string; discovery?: boolean }) {
+  const { api, session } = useApp();
+  const isDemo = api.mode === "demo" && session.mode === "demo";
+  const initials = extractInitials(name);
+  if (discovery && isDemo) {
+    return (
+      <figure className={expressive.portrait} aria-hidden="true" data-discovery-portrait>
+        <span className={expressive.initials} data-discovery-initials>{initials}</span>
+      </figure>
+    );
+  }
   return (
-    <figure className={expressive.portrait} aria-hidden="true" data-discovery-portrait>
-      {portrait && !failed ? (
-        <Image src={`/visual-recovery/${portrait}.webp`} alt="" width={448} height={448}
-          unoptimized onError={() => setFailed(true)} />
-      ) : <span className={expressive.initials} data-discovery-initials>{initials}</span>}
-    </figure>
+    <span
+      className="avatar large"
+      aria-hidden="true"
+      data-clean-room-avatar={isDemo ? providerId : undefined}
+    >
+      {initials}
+    </span>
   );
 }

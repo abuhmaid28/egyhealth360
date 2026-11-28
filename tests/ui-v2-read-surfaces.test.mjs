@@ -244,8 +244,9 @@ test("Presentation requires explicit opt-in, exact PATIENT role and exact route;
   for (locale of ["en", "ar"]) for (mode of ["demo", "live"]) for (role of ["PATIENT", "CLINICIAN", "PHARMACY_STAFF", "LAB_STAFF", "ADMIN"]) for (path of ["/patient", "/patient/appointments", "/patient/", "/doctor/schedule"]) {
     sessionMode = mode;
     const plain = renderShell(false), opted = renderShell(true);
-    assert.ok(plain.includes("data-dp02-logo") && opted.includes("data-dp02-logo"));
-    assert.ok(plain.includes(`/brand/dp02/primary-${locale}-light.svg`));
+    assert.ok(plain.includes('data-clean-room-brand="true"') && opted.includes('data-clean-room-brand="true"'));
+    assert.ok(plain.includes('aria-hidden="true"') && plain.includes(locale === "ar" ? "إيجي هيلث" : "EgyHealth") && plain.includes("360"));
+    assert.ok(!plain.includes("data-dp02-logo") && !plain.includes("/brand/dp02/"));
     assert.equal(plain.includes("data-workspace-switch"), mode === "demo");
     assert.ok(!plain.includes("data-demo-utility"));
     const footer = plain.match(/<footer[\s\S]*?<\/footer>/)?.[0];

@@ -1,6 +1,5 @@
 import type { Locale } from "../../../lib/i18n/catalog";
 import type { FoundationAppearance } from "./theme";
-import { verifyPublicAssetPath } from "./asset-registry";
 
 export function FoundationBrandMark({
   locale,
@@ -13,36 +12,101 @@ export function FoundationBrandMark({
   variant?: "primary" | "compact";
   className?: string;
 }) {
-  const polarity = appearance === "light" ? "light" : "dark";
-  const src = verifyPublicAssetPath(`/brand/dp02/${variant}-${locale}-${polarity}.svg`);
-  const dims =
-    variant === "compact"
-      ? locale === "ar"
-        ? { width: 156, height: 34 }
-        : { width: 148, height: 34 }
-      : locale === "ar"
-        ? { width: 184, height: 40 }
-        : { width: 176, height: 40 };
+  const ar = locale === "ar";
+  const compact = variant === "compact";
+  const light = appearance === "light";
+  const box = compact ? 24 : 28;
+  const ring = compact ? 12 : 14;
+  const dot = compact ? 7 : 8;
+  const halo = light ? "#ffffff" : "#171329";
 
   return (
-    <span data-dp02-logo dir="ltr" className={className} style={{ display: "inline-flex", alignItems: "center" }}>
-      <picture style={{ display: "inline-flex", alignItems: "center" }}>
-        <img
-          src={src}
-          alt="EgyHealth 360"
-          width={dims.width}
-          height={dims.height}
+    <span
+      data-clean-room-brand="true"
+      dir={ar ? "rtl" : "ltr"}
+      role="img"
+      aria-label="EgyHealth 360"
+      className={className}
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: compact ? "0.4rem" : "0.52rem",
+        inlineSize: "fit-content",
+        maxInlineSize: "100%",
+        lineHeight: ar ? 1.35 : 1.25,
+        whiteSpace: "nowrap",
+        letterSpacing: ar ? 0 : "-0.02em",
+        fontWeight: 800,
+        fontSize: compact ? (ar ? "0.9rem" : "0.94rem") : (ar ? "1rem" : "1.06rem"),
+      }}
+    >
+      <span
+        aria-hidden="true"
+        style={{
+          position: "relative",
+          display: "inline-grid",
+          placeItems: "center",
+          inlineSize: `${box}px`,
+          blockSize: `${box}px`,
+          borderRadius: compact ? "7.5px" : "9px",
+          flexShrink: 0,
+          background: "linear-gradient(135deg, #6240b8 0%, #4e2fa1 100%)",
+          border: "1.5px solid #6240b8",
+          boxSizing: "border-box",
+        }}
+      >
+        <span
+          style={{
+            display: "block",
+            inlineSize: `${ring}px`,
+            blockSize: `${ring}px`,
+            borderRadius: "50%",
+            border: `${compact ? 2 : 2.25}px solid #ffffff`,
+            borderInlineEndColor: "#ffb88b",
+            transform: "rotate(-20deg)",
+            boxSizing: "border-box",
+          }}
         />
-      </picture>
+        <span
+          style={{
+            position: "absolute",
+            insetBlockStart: compact ? "-2.5px" : "-3px",
+            insetInlineEnd: compact ? "-2.5px" : "-3px",
+            inlineSize: `${dot}px`,
+            blockSize: `${dot}px`,
+            borderRadius: "50%",
+            background: "#ffb88b",
+            border: `1.5px solid ${halo}`,
+            boxSizing: "border-box",
+          }}
+        />
+      </span>
+      <span style={{ display: "inline-flex", alignItems: "baseline", gap: "0.28em" }}>
+        <span style={{ color: light ? "var(--eh-ink-primary, #141024)" : "var(--eh-ink-primary, #f5f2ff)" }}>
+          {ar ? "إيجي هيلث" : "EgyHealth"}
+        </span>
+        <bdi dir="ltr" style={{ color: light ? "var(--eh-action-bg, #5b37c2)" : "var(--eh-ink-accent, #ffcca8)" }}>
+          360
+        </bdi>
+      </span>
     </span>
   );
 }
 
-const DEMO_PORTRAITS: Record<string, string> = {
-  "mariam-hassan": "/visual-recovery/mariam.webp",
-  "omar-khaled": "/visual-recovery/omar.webp",
-  "sara-adel": "/visual-recovery/sara.webp",
-};
+const HONORIFIC_PREFIX_RE =
+  /^(?:(?:dr\.?|doctor|د\.?|دكتور|الدكتور|دكتورة|الدكتورة|طبيب|طبيبة)(?:\s+|$))+/iu;
+
+function extractInitials(name: string): string {
+  const words = name
+    .normalize("NFC")
+    .trim()
+    .replace(HONORIFIC_PREFIX_RE, "")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2);
+  const letters = words.map((part) => Array.from(part)[0]?.toUpperCase() ?? "").join("");
+  return letters || "EH";
+}
 
 export function FoundationPortrait({
   id,
@@ -55,30 +119,14 @@ export function FoundationPortrait({
   isDemoSurface: boolean;
   className?: string;
 }) {
-  const mapped = isDemoSurface ? DEMO_PORTRAITS[id] : undefined;
-  const src = mapped ? verifyPublicAssetPath(mapped) : undefined;
-  if (src) {
-    return (
-      <img
-        src={src}
-        alt={name}
-        width={64}
-        height={64}
-        className={className}
-        data-demo-portrait={id}
-      />
-    );
-  }
-  const letters = name
-    .replace(/^(Dr\.|د\.|دكتور|دكتورة)\s*/i, "")
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? "")
-    .join("");
+  const letters = extractInitials(name);
   return (
-    <span className={className} aria-hidden="true">
-      {letters || "EH"}
+    <span
+      className={className}
+      aria-hidden="true"
+      data-clean-room-avatar={isDemoSurface ? id : undefined}
+    >
+      {letters}
     </span>
   );
 }

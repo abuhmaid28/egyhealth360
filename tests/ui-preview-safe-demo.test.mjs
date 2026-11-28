@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import ts from "typescript";
 
-const approvedAssets = {
+// Immutable historical #158 asset provenance (now excluded from candidate tree under G2-F6 / #225).
+const excluded158Assets = {
   "apps/web/public/brand/dp02/compact-ar-dark.svg": "bbed526c401f31fefdd1b98d8ab62c64663f2b03b1b8b0ef24a5f81498ea922d",
   "apps/web/public/brand/dp02/compact-ar-light.svg": "d83098460ac57d43801314dd5a8f96fa40b72268ae27893b302a0661e8ca89ff",
   "apps/web/public/brand/dp02/compact-en-dark.svg": "6ad7f9b61b1a43308e16e8d0a6a4bf80c389bac29d46d292eef938af8e2120c3",
@@ -21,11 +21,9 @@ const approvedAssets = {
   "apps/web/public/visual-recovery/sara.webp": "ae1d2d5a8c19c1b7d6b2f5cf0f31387b92c3974f5deed2c6f279d2a8a6b27541",
 };
 
-test("All 12 owner-attested approved assets exist byte-identically with preserved OFL font notices", () => {
-  for (const [path, expectedSha256] of Object.entries(approvedAssets)) {
-    assert.equal(existsSync(path), true, `Missing approved asset: ${path}`);
-    const actualSha256 = createHash("sha256").update(readFileSync(path)).digest("hex");
-    assert.equal(actualSha256, expectedSha256, `Asset digest mismatch: ${path}`);
+test("All 12 excluded #158 DP02 and Visual Recovery assets are absent from candidate tree with OFL font notices preserved", () => {
+  for (const path of Object.keys(excluded158Assets)) {
+    assert.equal(existsSync(path), false, `Restricted #158 asset must be excluded from candidate tree: ${path}`);
   }
   for (const notice of [
     "apps/web/public/fonts/Inter-OFL.txt",
@@ -59,6 +57,7 @@ test("next.config.ts, vercel.preview.json, and untrusted asset 404 route handler
   for (const routeFile of [
     "apps/web/app/brand/[...slug]/route.ts",
     "apps/web/app/visual-recovery/[...slug]/route.ts",
+    "apps/web/app/v2-foundation/[...slug]/route.ts",
   ]) {
     assert.equal(existsSync(routeFile), true, `Missing negative fallback route handler: ${routeFile}`);
     const src = readFileSync(routeFile, "utf8");
@@ -80,21 +79,30 @@ function transpile(file) {
   }).outputText;
 }
 
-test("Restored DP02 BrandLogo and Demo-only ProviderPortrait render approved assets in Demo and withhold WebP portraits in Live", () => {
+test("Clean-room BrandLogo and ProviderPortrait render bilingual wordmark and initials without DP02 or WebP assets", () => {
   const brandMod = {};
   new Function("exports", "require", transpile("apps/web/src/components/brand-logo.tsx"))(
     brandMod,
     (id) => {
       if (id.endsWith(".css")) return { default: new Proxy({}, { get: (_, k) => String(k) }) };
-      if (id === "next/image") return { default: (props) => React.createElement("img", props) };
       return webRequire(id);
     },
   );
   for (const language of ["en", "ar"]) {
     const html = renderToStaticMarkup(React.createElement(brandMod.BrandLogo, { language }));
-    assert.match(html, /data-dp02-logo/);
-    assert.ok(html.includes(`/brand/dp02/primary-${language}-light.svg`));
-    assert.ok(html.includes(`/brand/dp02/compact-${language}-dark.svg`));
+    assert.match(html, /data-clean-room-brand="true"/);
+    assert.match(html, /role="img"/);
+    assert.match(html, /aria-label="EgyHealth 360"/);
+    assert.ok(html.includes(language === "ar" ? 'dir="rtl"' : 'dir="ltr"'));
+    assert.ok(html.includes(language === "ar" ? "إيجي هيلث" : "EgyHealth"));
+    assert.ok(html.includes("360"));
+    assert.doesNotMatch(html, /data-dp02-logo|\/brand\/dp02\/|<svg|<img/);
+
+    const decorativeHtml = renderToStaticMarkup(
+      React.createElement(brandMod.BrandLogo, { decorative: true, language }),
+    );
+    assert.match(decorativeHtml, /aria-hidden="true"/);
+    assert.doesNotMatch(decorativeHtml, /role="img"/);
   }
 
   let currentMode = "demo";
@@ -121,14 +129,27 @@ test("Restored DP02 BrandLogo and Demo-only ProviderPortrait render approved ass
   const portraitMod = load(resolve("apps/web/src/components/v2/demo-portrait.tsx"));
 
   currentMode = "demo";
-  const demoHtml = renderToStaticMarkup(
+  const demoDiscoveryHtml = renderToStaticMarkup(
     React.createElement(portraitMod.ProviderPortrait, {
       providerId: "mariam-hassan",
       name: "Dr. Mariam Hassan",
       discovery: true,
     }),
   );
-  assert.ok(demoHtml.includes("/visual-recovery/mariam.webp"));
+  assert.doesNotMatch(demoDiscoveryHtml, /\.webp|visual-recovery|<img/);
+  assert.ok(demoDiscoveryHtml.includes("data-discovery-initials"));
+  assert.ok(demoDiscoveryHtml.includes("MH"));
+
+  const demoArabicHtml = renderToStaticMarkup(
+    React.createElement(portraitMod.ProviderPortrait, {
+      providerId: "mariam-hassan",
+      name: "د. مريم حسن",
+      discovery: false,
+    }),
+  );
+  assert.doesNotMatch(demoArabicHtml, /\.webp|visual-recovery|<img/);
+  assert.match(demoArabicHtml, /aria-hidden="true"/);
+  assert.ok(demoArabicHtml.includes("مح"));
 
   currentMode = "live";
   const liveHtml = renderToStaticMarkup(
@@ -138,11 +159,12 @@ test("Restored DP02 BrandLogo and Demo-only ProviderPortrait render approved ass
       discovery: false,
     }),
   );
-  assert.doesNotMatch(liveHtml, /\.webp|visual-recovery/);
+  assert.doesNotMatch(liveHtml, /\.webp|visual-recovery|<img/);
   assert.ok(liveHtml.includes("MH"));
 
   const recoveryCss = readFileSync("apps/web/src/components/v2/visual-recovery.module.css", "utf8");
-  assert.ok(recoveryCss.includes('url("/visual-recovery/care-encounter.webp")'));
+  assert.doesNotMatch(recoveryCss, /care-encounter\.webp|\/visual-recovery\//);
+  assert.match(recoveryCss, /\.entryImage\s*\{[\s\S]*color:\s*#f5f2ff/);
 });
 
 test("apps/web/app/[[...path]]/page.tsx and live-session.tsx fail closed to Demo mode when Demo-only preview is active", () => {
@@ -158,9 +180,11 @@ test("apps/web/app/[[...path]]/page.tsx and live-session.tsx fail closed to Demo
   assert.match(appSrc, /entry-mode-note/);
 });
 
-test("Asset rights doc records owner attestation explicitly without fabricating third-party clearance", () => {
+test("Asset rights doc records historical attestation and clean-room exclusion without fabricating third-party clearance", () => {
   const doc = readFileSync(join("docs", "SAFE_DEMO_PREVIEW_DEPLOYMENT.md"), "utf8");
   assert.match(doc, /OWNER-ATTESTED \/ PERMITTED FOR PREVIEW/);
   assert.match(doc, /7083992813/);
   assert.match(doc, /UNVERIFIED IN REPO/);
+  assert.match(doc, /EXCLUDED_PUBLIC_AP05_PENDING/);
+  assert.match(doc, /G2-F6/);
 });

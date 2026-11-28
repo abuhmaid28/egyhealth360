@@ -113,8 +113,15 @@
 .entryMessage > p:not(.entryKicker) { max-inline-size: 39ch; font-size: clamp(1rem, 1.4vw, 1.25rem); color: var(--v2-muted); }
 .entryImage {
   min-block-size: 390px;
-  background: #a88487 url("/visual-recovery/care-encounter.webp") 52% 48% / cover no-repeat;
+  display: grid;
+  place-items: center;
+  padding: clamp(18px, 3vw, 32px);
+  color: #f5f2ff;
+  background:
+    radial-gradient(circle at 76% 24%, color-mix(in srgb, #ffb88b 24%, transparent), transparent 54%),
+    linear-gradient(145deg, #221844, #140f26);
 }
+.entryImage svg { inline-size: 100%; max-inline-size: 440px; block-size: auto; display: block; }
 .entryAction {
   display: inline-flex;
   align-items: center;

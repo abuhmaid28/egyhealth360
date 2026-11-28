@@ -47,10 +47,34 @@ test("format helpers normalize Arabic-Indic digits to Latin 0-9, enforce full we
   assert.equal(formatTimeDisplay("14:30", "ar", "professional"), "14:30");
 });
 
-test("asset registry admits only #158 approved public assets and throws on private/unapproved paths", () => {
-  assert.equal(isPermittedPublicAssetPath("/brand/dp02/primary-en-dark.svg"), true);
-  assert.equal(isPermittedPublicAssetPath("/visual-recovery/mariam.webp"), true);
-  assert.equal(isPermittedPublicAssetPath("/v2-foundation/hero.webp"), false);
-  assert.equal(isPermittedPublicAssetPath("https://example.com/x.png"), false);
-  assert.throws(() => verifyPublicAssetPath("/v2-foundation/art.webp"), /Disallowed/);
+test("asset registry admits only OFL fonts and throws on all 12 excluded #158 assets plus private/unapproved paths", () => {
+  for (const fontPath of [
+    "/fonts/inter-latin-variable.woff2",
+    "/fonts/noto-sans-arabic-variable.woff2",
+    "/fonts/my-care/plex-arabic-regular.ttf",
+    "/fonts/my-care/plex-arabic-semibold.ttf",
+    "/fonts/my-care/manrope.ttf",
+  ]) {
+    assert.equal(isPermittedPublicAssetPath(fontPath), true, fontPath);
+  }
+  for (const excludedPath of [
+    "/brand/dp02/primary-en-light.svg",
+    "/brand/dp02/primary-en-dark.svg",
+    "/brand/dp02/primary-ar-light.svg",
+    "/brand/dp02/primary-ar-dark.svg",
+    "/brand/dp02/compact-en-light.svg",
+    "/brand/dp02/compact-en-dark.svg",
+    "/brand/dp02/compact-ar-light.svg",
+    "/brand/dp02/compact-ar-dark.svg",
+    "/visual-recovery/care-encounter.webp",
+    "/visual-recovery/mariam.webp",
+    "/visual-recovery/omar.webp",
+    "/visual-recovery/sara.webp",
+    "/v2-foundation/hero.webp",
+    "/v2-foundation/art.webp",
+    "https://example.com/x.png",
+  ]) {
+    assert.equal(isPermittedPublicAssetPath(excludedPath), false, excludedPath);
+    assert.throws(() => verifyPublicAssetPath(excludedPath), /Disallowed/, excludedPath);
+  }
 });

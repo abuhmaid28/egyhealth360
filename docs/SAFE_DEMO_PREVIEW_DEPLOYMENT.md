@@ -1,14 +1,15 @@
 # EgyHealth 360 — Protected Safe Synthetic Demo Preview Specification
 
-Status: `CURRENT AUTHORITATIVE` — Preview-only isolation specification and owner-attested asset provenance record for `preview/egyhealth360-safe-demo` ([Draft PR #158](https://github.com/abuhmaid28/egyhealth360/pull/158) → [Draft PR #155](https://github.com/abuhmaid28/egyhealth360/pull/155) `security/node24-lts-hardening`).
-Superseding preview directive: Restores all 12 original approved DP02 SVGs and Visual Recovery WebP assets byte-identically under Product Owner authorization ([PR #158 comment 7083992813](https://github.com/abuhmaid28/egyhealth360/pull/158#issuecomment-7083992813), amending the earlier PR `#158` removal commit `1eaac036`).
+Status: `CURRENT AUTHORITATIVE` (Superseding AP05 Clean-Room Exclusion Active under Issue `#225` / `G2-F6`) — Preview-only isolation specification and excluded-asset provenance record for `task/g2-f6-ap05-clean-room` (derived from accepted `#220` / `preview/egyhealth360-safe-demo`, [Draft PR #158](https://github.com/abuhmaid28/egyhealth360/pull/158) -> [Draft PR #155](https://github.com/abuhmaid28/egyhealth360/pull/155) `security/node24-lts-hardening`).
+Superseding clean-room directive (`G2-F6` / `#225`): Excludes all 12 `#158` DP02 SVG lockups and Visual Recovery WebP assets from the release candidate tree and active public asset registry, replacing them with independently authored clean-room bilingual typography, CSS/SVG geometric marks, `FoundationHeroVisual`, and accessible synthetic initials avatars.
+Historical `#158` provenance note: Under [PR #158 comment 7083992813](https://github.com/abuhmaid28/egyhealth360/pull/158#issuecomment-7083992813), those 12 assets were temporarily `OWNER-ATTESTED / PERMITTED FOR PREVIEW` (`2026-11-22T18:57:07Z`), while contributor IP assignment, outlined font proof, model release, and trademark clearance remained `UNVERIFIED IN REPO`. Technical exclusion in `G2-F6` removes them from the candidate tree without claiming third-party legal clearance for the historical `#158` artwork.
 Scope boundary: **Access-protected synthetic browser-only Demo preview ONLY.** Does **NOT** grant independent third-party AP05 production/commercial clearance, contributor IP assignment verification, trademark clearance, `F06/E2` hosted E2E acceptance, Pharmacy Live mutation UI, Laboratory Live support, or `main` merge/production release.
 
 ---
 
-## 1. Owner-Attested Visual Asset Inventory & Restoration Provenance
+## 1. Excluded `#158` Visual Asset Ledger & Preserved Historical Provenance
 
-Under [PR #158 comment 7083992813](https://github.com/abuhmaid28/egyhealth360/pull/158#issuecomment-7083992813) (`2026-11-22T18:57:07Z`, following the prior [AI-generation declaration 6990564079](https://github.com/abuhmaid28/egyhealth360/issues/135#issuecomment-6990564079)), all 12 original assets from PR `#154` (`14694a7e`) / PR `#155` (`8c6ea268`) are restored byte-identically with **zero asset deletion**:
+The 12 `#158` assets below are **deleted from the candidate tree** (`apps/web/public/brand/dp02/*` and `apps/web/public/visual-recovery/*` return HTTP `404` on GET/HEAD) and marked `EXCLUDED_PUBLIC_AP05_PENDING` in [`asset-registry.ts`](../apps/web/src/components/v2/foundation/asset-registry.ts). Their historical `#158` / `8c6ea268` digests are preserved solely as immutable provenance and negative-exclusion audit pins:
 
 | Repository Path | Size (B) | Git Blob (`8c6ea268`) | SHA-256 Digest | Owner Attestation Classification | Creator / Third-Party License / Model Release / Trademark Evidence |
 | :--- | :---: | :--- | :--- | :--- | :--- |
@@ -25,8 +26,8 @@ Under [PR #158 comment 7083992813](https://github.com/abuhmaid28/egyhealth360/pu
 | `apps/web/public/visual-recovery/omar.webp` | `18,274` | `1eb0a74f21cf746825874270b09b8c2dca4e3fce` | `d596fe12701029829d574fd6d226f4bcefefa2fec19148c7850fbe933d09f156` | `OWNER-ATTESTED / PERMITTED FOR PREVIEW` ([PR #158 #7083992813](https://github.com/abuhmaid28/egyhealth360/pull/158#issuecomment-7083992813)) | `UNVERIFIED IN REPO` (illustrative synthetic Demo portrait only; no independent model-release certificate on repo) |
 | `apps/web/public/visual-recovery/sara.webp` | `19,268` | `e393b543688013ecdb38162fe1826d8581ccf2aa` | `ae1d2d5a8c19c1b7d6b2f5cf0f31387b92c3974f5deed2c6f279d2a8a6b27541` | `OWNER-ATTESTED / PERMITTED FOR PREVIEW` ([PR #158 #7083992813](https://github.com/abuhmaid28/egyhealth360/pull/158#issuecomment-7083992813)) | `UNVERIFIED IN REPO` (illustrative synthetic Demo portrait only; no independent model-release certificate on repo) |
 
-- **UI Restoration Parity:** [`brand-logo.tsx`](../apps/web/src/components/brand-logo.tsx), [`brand-logo.module.css`](../apps/web/src/components/brand-logo.module.css), [`demo-portrait.tsx`](../apps/web/src/components/v2/demo-portrait.tsx), and [`visual-recovery.module.css`](../apps/web/src/components/v2/visual-recovery.module.css) match PR `#154` / `#155` (`8c6ea268`) byte-identically.
-- **Negative Asset Isolation Retained:** Explicit `404` route handlers remain at [`brand/[...slug]/route.ts`](../apps/web/app/brand/%5B...slug%5D/route.ts) and [`visual-recovery/[...slug]/route.ts`](../apps/web/app/visual-recovery/%5B...slug%5D/route.ts) so static approved assets in `apps/web/public/` serve HTTP `200`, while any unavailable/untrusted asset path returns empty HTTP `404` instead of catch-all HTML `200`.
+- **Historical `#158` UI Restoration superseded by `G2-F6` (`#225`):** In `#158` (`8c6ea268`), [`brand-logo.tsx`](../apps/web/src/components/brand-logo.tsx), [`brand-logo.module.css`](../apps/web/src/components/brand-logo.module.css), [`demo-portrait.tsx`](../apps/web/src/components/v2/demo-portrait.tsx), and [`visual-recovery.module.css`](../apps/web/src/components/v2/visual-recovery.module.css) served the 12 assets above. Under `G2-F6` (`#225`), all 12 assets are excluded from the candidate tree and replaced with clean-room bilingual typography/CSS geometry, `FoundationHeroVisual`, and synthetic initials avatars.
+- **Negative Asset Isolation Retained:** Explicit `404` route handlers remain at [`brand/[...slug]/route.ts`](../apps/web/app/brand/%5B...slug%5D/route.ts), [`visual-recovery/[...slug]/route.ts`](../apps/web/app/visual-recovery/%5B...slug%5D/route.ts), and [`v2-foundation/[...slug]/route.ts`](../apps/web/app/v2-foundation/%5B...slug%5D/route.ts) so all excluded `/brand/*`, `/visual-recovery/*`, and `/v2-foundation/*` paths return empty HTTP `404` (GET/HEAD) instead of catch-all HTML `200`.
 - **Preserved Fonts & Historical Evidence:** Local `SIL OFL 1.1` font files/notices under `apps/web/public/fonts/` and all `78` historical screenshots under `docs/visual-evidence/135/**` remain byte-identical (`0` deletions).
 
 ---
@@ -57,10 +58,21 @@ Reference template: [`apps/web/vercel.preview.json`](../apps/web/vercel.preview.
 
 ## G2-F1 Clean-Room Reconstruction & Preview Hardening Additions
 
-- **Retained `#158` Assets (Byte-Identical):** All 12 preview-attested visual assets (`/brand/dp02/{primary,compact}-{en,ar}-{light,dark}.svg` and `/visual-recovery/{care-encounter,mariam,omar,sara}.webp`) plus existing OFL font families (`Inter`, `Noto Sans Arabic`, `IBM Plex Sans Arabic`, `Manrope`) under `apps/web/public/fonts/`. Zero files placed in `apps/web/public/v2-foundation/`.
+- **Historical `#158` Assets (Now Excluded in `G2-F6`):** The 12 `#158` visual assets listed in Section 1 were retained during `G2-F1`–`G2-F5` (`c0561b0b`) and are now **excluded** under `G2-F6` (`#225`). Existing OFL font families (`Inter`, `Noto Sans Arabic`, `IBM Plex Sans Arabic`, `Manrope`) under `apps/web/public/fonts/` remain preserved with their `SIL OFL 1.1` notices. Zero files are placed in `apps/web/public/v2-foundation/`, `apps/web/public/brand/dp02/`, or `apps/web/public/visual-recovery/`.
 - **Excluded Private Archive Assets:** Un-cleared `art/*.{webp,jpg}` and `illustrations/*.svg` / `icons.js` from private review storage remain excluded from public Git (`EXCLUDED_PUBLIC_AP05_PENDING`); replaced by clean-room inline TSX SVG primitives (`apps/web/src/components/v2/foundation/`).
 - **Additive Preview Hardening Controls (`EH_PREVIEW_DEMO_ONLY=1` / `VERCEL=1`):**
   - Negative 404 route handler `apps/web/app/v2-foundation/[...slug]/route.ts` (`GET`/`HEAD` HTTP `404`) and catch-all exclusion (`first === "v2-foundation"` -> `notFound()`).
   - Preview-only anti-frame HTTP headers in `apps/web/next.config.ts` (`X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'`) alongside existing `X-Robots-Tag`, `X-Content-Type-Options`, `Referrer-Policy`, and `Permissions-Policy`.
   - Packaging exclusion file `apps/web/.vercelignore` blocking `.env*`, key/pem secrets, and local artifacts.
   - Strict dual-mode isolation (`api.mode === "demo" && session.mode === "demo"`) across `V2EntryGateway`, `V2DemoShell`, and five-portal Demo V2 components.
+
+---
+
+## G2-F6 (`#225`) AP05 Clean-Room Asset Exclusion
+
+- **Candidate Tree Exclusion:** All 8 DP02 SVGs (`apps/web/public/brand/dp02/*.svg`) and 4 Visual Recovery WebPs (`apps/web/public/visual-recovery/*.webp`) are deleted from the `task/g2-f6-ap05-clean-room` candidate tree and rejected by `verifyPublicAssetPath` in [`asset-registry.ts`](../apps/web/src/components/v2/foundation/asset-registry.ts).
+- **Clean-Room Replacements:**
+  - `BrandLogo` ([`brand-logo.tsx`](../apps/web/src/components/brand-logo.tsx)) and `FoundationBrandMark` ([`visuals.tsx`](../apps/web/src/components/v2/foundation/visuals.tsx)) render an independently authored Violet × Apricot HTML/CSS geometric emblem and bilingual `EgyHealth 360` / `إيجي هيلث 360` wordmark.
+  - [`V2EntryGateway.tsx`](../apps/web/src/components/v2/gateway/V2EntryGateway.tsx), [`application.tsx`](../apps/web/src/components/application.tsx), and [`visual-recovery.module.css`](../apps/web/src/components/v2/visual-recovery.module.css) eliminate all `care-encounter.webp` URLs and use `FoundationHeroVisual` + inline clean-room SVG/CSS geometry.
+  - `FoundationPortrait` ([`visuals.tsx`](../apps/web/src/components/v2/foundation/visuals.tsx)) and `ProviderPortrait` ([`demo-portrait.tsx`](../apps/web/src/components/v2/demo-portrait.tsx)) render accessible clean-room synthetic initials without raster portraits.
+- **Boundaries Preserved:** Technical exclusion removes the 12 unverified assets from the candidate tree; it does **not** establish third-party copyright, trademark, or model-release clearance for historical `#158` commits. Public release remains `HOLD`; `F06/E2` and clinical activation remain `NO-GO`.

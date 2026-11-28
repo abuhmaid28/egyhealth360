@@ -21,6 +21,7 @@ import care from "./patient-my-care.module.css";
 import recovery from "./v2/visual-recovery.module.css";
 import { useDemoTestScenario } from "./v2/demo-test-scenario";
 import { FrontendV2ThemeSwitch, useFrontendV2Theme } from "./v2/frontend-v2-theme";
+import { FoundationHeroVisual } from "./v2/foundation/visuals";
 import { V2EntryGateway } from "./v2/gateway/V2EntryGateway";
 import {
   activateDemoV2PresentationOptIn,
@@ -341,7 +342,9 @@ function Login({
             {ar ? "استكشف البوابات" : "Explore workspaces"}<Icon name="arrow" size={20} />
           </a>
         </div>
-        <div className={recovery.entryImage} aria-hidden="true" />
+        <div className={recovery.entryImage} aria-hidden="true">
+          <FoundationHeroVisual locale={locale} />
+        </div>
       </section>
 
       <div className={recovery.entryContent}>
