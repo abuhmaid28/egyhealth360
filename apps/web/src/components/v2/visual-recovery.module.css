@@ -412,6 +412,7 @@
 }
 
 .shell[data-portal-shell] > .header > div { gap: 13px; }
+.shell[data-portal-shell] > .header a:has([data-clean-room-brand]) { text-decoration: none; }
 .shell[data-portal-shell] > .header nav { gap: 5px; }
 .shell[data-portal-shell] > .header nav a { padding-inline: 11px; }
 .headerUtilities.headerUtilities { gap: 8px; }
