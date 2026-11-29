@@ -96,7 +96,7 @@ All tracked documentation Markdown paths are classified below. Research files ar
 | [IA_SITEMAPS.md](IA_SITEMAPS.md) | Accepted five-workspace hierarchy/destination records with current acceptance notice; historical working labels now read with accepted CD01–CD07; current/Live-gap/future and authority distinctions. |
 | [IA_DECISION_REGISTER.md](IA_DECISION_REGISTER.md) | Stage 3 decision evidence with explicit current acceptance notice; old pending statuses retained as adoption-time context. |
 | [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md) | Current sequencing; entries are not execution authorization. |
-| [PRIMARY_AI_OWNERSHIP_HANDOVER.md](PRIMARY_AI_OWNERSHIP_HANDOVER.md) | Proposed primary AI workspace operating loop, cold-start GitHub resumption, autonomous scheduling and Owner escalation boundaries; preserves AGENTS.md without duplication. |
+| [PRIMARY_AI_OWNERSHIP_HANDOVER.md](PRIMARY_AI_OWNERSHIP_HANDOVER.md) | Proposed primary AI workspace operating loop, cold-start GitHub resumption, scheduling coordination, and Owner escalation boundaries; preserves AGENTS.md, FOUNDATION_CHARTER.md, and #198 amendments without duplication or override. |
 | [PRODUCT.md](PRODUCT.md) | Approved product scope, distinct from delivered/Live subsets. |
 | [PROJECT.md](PROJECT.md) | Concise product/current opening and clearly separated completion evidence. |
 | [PROJECT_PLAN_6_MONTHS.md](PROJECT_PLAN_6_MONTHS.md) | Capacity inputs/constraints; no current dates or completion weights. |
