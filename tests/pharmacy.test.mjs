@@ -98,6 +98,7 @@ test('I3S2 exact API, historical and dark model inventories and migration bytes 
   '20261101170000_v3_i3_pharmacy_fulfillment': 'd1482ce8ac43bb9eb6d86397ce22ca2f015c874d04eeb96eacd9aa5a731eca37',
   '20261123000000_cjp_expand_dark': 'c260218681b369733383754ac6b10856a8eebd736974697f41236a95e88448c2',
   '20261125000000_cjp_account_epoch_dark': '972cd87e2fb604a9058c0ec3487506944965f6b821e5b3d5c393171c75db0da8',
+  '20261128000000_cjp_pre_activation_hardening': '909fa30dae6b3896d581dd3b5f813a929bdb4ee7685d6c133e5238706edcd155',
  };
  for (const [name, digest] of Object.entries(additionalMigrations)) {
   const bytes = await readFile('packages/db/prisma/migrations/' + name + '/migration.sql');
