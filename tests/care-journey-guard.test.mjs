@@ -351,3 +351,226 @@ test('projectSyntheticCareJourneyResource supports all 5 allowlisted classes wit
     assert.equal(Object.keys(p).some(k => /email|password|token|systolic|diastolic|dosage/i.test(k)), false);
   }
 });
+
+test('M25 hardening: F1 nulls denied journey metadata, NF1/F3 preserve canonical lock sequence, NF2/NF3 isolate history and foreign IDs', async () => {
+  const base = makeEligibleSnapshot();
+  // F1: classifyCareJourneyAccess never attaches journey object on DENY, including foreignJourneyExists.
+  const deniedEnded = classifyCareJourneyAccess(makeEligibleSnapshot({
+    journeyById: { ...base.journeyById, endedAt: new Date(), effectiveCutoffAt: new Date() },
+  }, base));
+  assert.equal(deniedEnded.decision, 'DENY');
+  assert.equal(deniedEnded.reason, 'JOURNEY_ENDED');
+  assert.equal(deniedEnded.journey, null);
+
+  const foreignFlagDenied = classifyCareJourneyAccess({
+    ...base,
+    journeyById: null,
+    matchedJourney: null,
+    foreignJourneyExists: true,
+  });
+  assert.equal(foreignFlagDenied.decision, 'DENY');
+  assert.equal(foreignFlagDenied.reason, 'JOURNEY_SCOPE_MISMATCH');
+  assert.equal(foreignFlagDenied.journey, null);
+
+  // Evaluate full SQL order & metadata filtering using an in-memory stubbed pg.PoolClient.
+  const runGuardStub = async (journeyId, dbJourneys) => {
+    const queries = [];
+    const now = new Date('2026-11-28T12:00:00.000Z');
+    const actorUserId = base.actorUser.id;
+    const patientUserId = base.patientProfile.userId;
+    const tx = {
+      async query(sql, params = []) {
+        queries.push({ sql, params });
+        if (sql.startsWith('LOCK TABLE')) return { rows: [] };
+        if (sql.includes('FROM public.users')) {
+          return { rows: [{ id: actorUserId, role: 'CLINICIAN', status: 'ACTIVE' }, { id: patientUserId, role: 'PATIENT', status: 'ACTIVE' }] };
+        }
+        if (sql.includes('FROM public.sessions')) {
+          return { rows: [{ id: base.session.id, user_id: actorUserId, expires_at: new Date('2026-11-28T13:00:00.000Z'), revoked_at: null }] };
+        }
+        if (sql.includes('FROM public.clinician_profiles')) {
+          return { rows: [{ id: base.clinicianProfile.id, user_id: actorUserId, user_role: 'CLINICIAN' }] };
+        }
+        if (sql.includes('FROM public.clinician_patient_assignments')) {
+          return { rows: [{ id: base.assignment.id, status: 'ACTIVE', ended_at: null }] };
+        }
+        if (sql.includes('FROM public.patient_profiles')) {
+          return { rows: [{ id: base.patientProfile.id, user_id: patientUserId, user_role: 'PATIENT' }] };
+        }
+        if (sql.includes('FROM public.clinician_directory p')) {
+          return {
+            rows: [{
+              specialty_id: null,
+              organization_id: base.organization.id,
+              membership_id: base.membership.id,
+              provider_id: base.clinicianDirectory.id,
+              affiliation_id: base.affiliation.id,
+            }],
+          };
+        }
+        if (sql.includes('FROM public.organizations')) {
+          return { rows: [{ id: base.organization.id, kind: 'CLINIC', status: 'ACTIVE', status_version: 1 }] };
+        }
+        if (sql.includes('FROM public.clinic_directory')) {
+          return { rows: [{ organization_id: base.organization.id, organization_kind: 'CLINIC' }] };
+        }
+        if (sql.includes('FROM public.organization_memberships')) {
+          return {
+            rows: [{
+              id: base.membership.id,
+              user_id: actorUserId,
+              organization_id: base.organization.id,
+              user_role: 'CLINICIAN',
+              organization_kind: 'CLINIC',
+              status: 'ACTIVE',
+              ended_at: null,
+            }],
+          };
+        }
+        if (sql.includes('FROM public.clinician_directory')) {
+          return { rows: [{ id: base.clinicianDirectory.id, clinician_id: base.clinicianDirectory.clinicianId, clinician_user_id: actorUserId }] };
+        }
+        if (sql.includes('FROM public.directory_affiliations')) {
+          return {
+            rows: [{
+              id: base.affiliation.id,
+              provider_id: base.clinicianDirectory.id,
+              membership_id: base.membership.id,
+              organization_id: base.organization.id,
+              clinician_user_id: actorUserId,
+              withdrawn_at: null,
+            }],
+          };
+        }
+        if (sql.includes('pg_advisory_xact_lock')) return { rows: [] };
+        if (sql.includes('FROM public.care_journey_pairs')) return { rows: [{ patient_id: base.requested.patientId }] };
+        if (sql.includes('FROM public.care_journey_clinic_admissions')) {
+          return {
+            rows: [{
+              id: base.admission.id,
+              clinician_id: base.admission.clinicianId,
+              clinician_user_id: actorUserId,
+              organization_id: base.organization.id,
+              provider_id: base.clinicianDirectory.id,
+              membership_id: base.membership.id,
+              affiliation_id: base.affiliation.id,
+              policy_version: base.admission.policyVersion,
+              purpose: base.admission.purpose,
+              verification_epoch: base.admission.verificationEpoch,
+              participation_epoch: base.admission.participationEpoch,
+              valid_until: base.admission.validUntil,
+              ended_at: null,
+            }],
+          };
+        }
+        if (sql.includes('SELECT EXISTS') && sql.includes('FROM public.care_journeys')) {
+          return { rows: [{ exists: journeyId !== null && !dbJourneys.some(j => j.id === journeyId) }] };
+        }
+        if (sql.includes('FROM public.care_journeys')) {
+          return { rows: dbJourneys };
+        }
+        if (sql.includes('FROM public.care_journey_bookings')) {
+          return {
+            rows: dbJourneys.map(j => ({
+              id: base.activeAnchor.id,
+              journey_id: j.id,
+              booking_id: base.activeAnchor.bookingId,
+              binding_kind: 'ANCHOR',
+              ended_at: null,
+            })),
+          };
+        }
+        if (sql.includes('FROM public.bookings')) {
+          return { rows: [{ id: base.activeAnchor.bookingId, state: 'BOOKED' }] };
+        }
+        if (sql.includes('clock_timestamp()')) {
+          return { rows: [{ db_now: now }] };
+        }
+        throw new Error(`Unexpected query: ${sql}`);
+      },
+    };
+    let loaderCalled = 0;
+    const res = await evaluateCareJourneyReadAccess(tx, {
+      actor: { userId: actorUserId, sessionId: base.session.id, role: 'CLINICIAN' },
+      patientId: base.requested.patientId,
+      clinicianId: base.requested.clinicianId,
+      organizationId: base.requested.organizationId,
+      journeyId,
+      resourceClass: 'PROFILE',
+      loadProjection: async ctx => {
+        loaderCalled += 1;
+        return ctx;
+      },
+    });
+    return { res, queries, loaderCalled };
+  };
+
+  const jNewerEnded = {
+    id: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
+    patient_id: base.requested.patientId,
+    patient_user_id: base.patientProfile.userId,
+    clinician_id: base.requested.clinicianId,
+    clinician_user_id: base.actorUser.id,
+    organization_id: base.requested.organizationId,
+    provider_id: base.clinicianDirectory.id,
+    membership_id: base.membership.id,
+    affiliation_id: base.affiliation.id,
+    admission_id: base.admission.id,
+    assignment_id: base.assignment.id,
+    scope_version: 'cjp-scope.v2',
+    policy_version: base.admission.policyVersion,
+    purpose: 'CARE_JOURNEY',
+    clinic_status_version: 1,
+    verification_epoch: 1,
+    participation_epoch: 1,
+    started_at: new Date('2026-11-28T11:00:00.000Z'),
+    original_pre_care_ceiling_at: new Date('2026-11-28T13:00:00.000Z'),
+    first_care_completed_at: null,
+    latest_qualified_close_at: null,
+    hard_expires_at: new Date('2027-11-28T11:00:00.000Z'),
+    ended_at: new Date('2026-11-28T11:30:00.000Z'),
+    effective_cutoff_at: new Date('2026-11-28T11:30:00.000Z'),
+  };
+  const jOlderPurposeMismatch = {
+    ...jNewerEnded,
+    id: '00000000-0000-4000-8000-000000000001',
+    purpose: 'SECOND_OPINION',
+    started_at: new Date('2026-11-28T09:00:00.000Z'),
+  };
+
+  // NF2 + F1: historical query orders started_at DESC, id ASC -> picks jNewerEnded (JOURNEY_ENDED), nulls all metadata.
+  const nf2 = await runGuardStub(null, [jNewerEnded, jOlderPurposeMismatch]);
+  assert.equal(nf2.res.decision, 'DENY');
+  assert.equal(nf2.res.reason, 'JOURNEY_ENDED');
+  assert.equal(nf2.res.journeyId, null);
+  assert.equal(nf2.res.scopeVersion, null);
+  assert.equal(nf2.res.policyVersion, null);
+  assert.equal(nf2.res.projection, null);
+  assert.equal(nf2.loaderCalled, 0);
+
+  const sqls = nf2.queries.map(q => q.sql);
+  const idx = needle => sqls.findIndex(s => s.includes(needle));
+  const lockIdx = needle => sqls.findIndex(s => s.includes(needle) && s.includes('FOR SHARE'));
+  // NF1 order check.
+  assert.ok(lockIdx('FROM public.clinician_profiles') < lockIdx('FROM public.clinician_patient_assignments'));
+  assert.ok(lockIdx('FROM public.clinician_patient_assignments') < lockIdx('FROM public.patient_profiles'));
+  // F3 order check.
+  assert.ok(lockIdx('FROM public.care_journey_clinic_admissions') < lockIdx('FROM public.care_journeys'));
+  assert.ok(lockIdx('FROM public.care_journeys') < lockIdx('FROM public.care_journey_bookings'));
+  assert.ok(lockIdx('FROM public.care_journey_bookings') < lockIdx('FROM public.bookings'));
+  assert.match(sqls[lockIdx('FROM public.care_journeys')], /ORDER BY started_at DESC, id ASC/);
+  // NF3 check: scopeDiscovery never passes arbitrary journeyId or omits org containment.
+  const discoveryQuery = nf2.queries[idx('FROM public.clinician_directory p')];
+  assert.doesNotMatch(discoveryQuery.sql, /j\.id =/);
+  assert.equal(discoveryQuery.params.length, 4);
+
+  // NF3 + F1: foreign journeyId returns JOURNEY_SCOPE_MISMATCH with zero projection or metadata leakage.
+  const nf3 = await runGuardStub(randomUUID(), []);
+  assert.equal(nf3.res.decision, 'DENY');
+  assert.equal(nf3.res.reason, 'JOURNEY_SCOPE_MISMATCH');
+  assert.equal(nf3.res.journeyId, null);
+  assert.equal(nf3.res.scopeVersion, null);
+  assert.equal(nf3.res.policyVersion, null);
+  assert.equal(nf3.res.projection, null);
+  assert.equal(nf3.loaderCalled, 0);
+});

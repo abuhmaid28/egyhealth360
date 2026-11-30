@@ -152,6 +152,7 @@ export type CareJourneySnapshot = {
     endedAt: Date | null;
     bookingState: string;
   } | null;
+  foreignJourneyExists?: boolean;
 };
 
 export type CareJourneyRow = {
@@ -369,13 +370,12 @@ export function projectSyntheticCareJourneyResource(
 function deny(
   reason: CareJourneyDenialReason,
   snapshot: CareJourneySnapshot,
-  journey: CareJourneyRow | null = null,
 ): { decision: 'DENY'; reason: CareJourneyDenialReason; evaluatedAt: Date; journey: CareJourneyRow | null } {
   return {
     decision: 'DENY',
     reason,
     evaluatedAt: snapshot.dbNow,
-    journey,
+    journey: null,
   };
 }
 
@@ -422,14 +422,19 @@ export function classifyCareJourneyAccess(snapshot: CareJourneySnapshot): {
 
   // #189 OUTSIDE_COHORT vs DENY rule:
   // If journeyId exists in care_journeys for ANY different scope, return DENY (never OUTSIDE_COHORT).
-  if (requested.journeyId !== null && snapshot.journeyById !== null) {
-    const j = snapshot.journeyById;
-    if (
-      j.patientId !== requested.patientId
-      || j.clinicianId !== requested.clinicianId
-      || j.organizationId !== requested.organizationId
-    ) {
+  if (requested.journeyId !== null) {
+    if (snapshot.foreignJourneyExists) {
       return deny('JOURNEY_SCOPE_MISMATCH', snapshot);
+    }
+    if (snapshot.journeyById !== null) {
+      const j = snapshot.journeyById;
+      if (
+        j.patientId !== requested.patientId
+        || j.clinicianId !== requested.clinicianId
+        || j.organizationId !== requested.organizationId
+      ) {
+        return deny('JOURNEY_SCOPE_MISMATCH', snapshot);
+      }
     }
   }
 
@@ -454,15 +459,15 @@ export function classifyCareJourneyAccess(snapshot: CareJourneySnapshot): {
     || journey.clinicianUserId !== requested.actorUserId
     || journey.organizationId !== requested.organizationId
   ) {
-    return deny('JOURNEY_SCOPE_MISMATCH', snapshot, journey);
+    return deny('JOURNEY_SCOPE_MISMATCH', snapshot);
   }
 
   if (journey.purpose !== requested.purpose) {
-    return deny('PURPOSE_MISMATCH', snapshot, journey);
+    return deny('PURPOSE_MISMATCH', snapshot);
   }
 
   if (!snapshot.assignment || snapshot.assignment.id !== journey.assignmentId || snapshot.assignment.status !== 'ACTIVE' || snapshot.assignment.endedAt !== null) {
-    return deny('ASSIGNMENT_INACTIVE', snapshot, journey);
+    return deny('ASSIGNMENT_INACTIVE', snapshot);
   }
 
   if (
@@ -475,7 +480,7 @@ export function classifyCareJourneyAccess(snapshot: CareJourneySnapshot): {
     || snapshot.clinicDirectory.organizationId !== journey.organizationId
     || snapshot.clinicDirectory.organizationKind !== 'CLINIC'
   ) {
-    return deny('CLINIC_INACTIVE_OR_STATUS_CHANGED', snapshot, journey);
+    return deny('CLINIC_INACTIVE_OR_STATUS_CHANGED', snapshot);
   }
 
   if (
@@ -488,7 +493,7 @@ export function classifyCareJourneyAccess(snapshot: CareJourneySnapshot): {
     || snapshot.membership.status !== 'ACTIVE'
     || snapshot.membership.endedAt !== null
   ) {
-    return deny('MEMBERSHIP_INACTIVE', snapshot, journey);
+    return deny('MEMBERSHIP_INACTIVE', snapshot);
   }
 
   if (
@@ -504,17 +509,17 @@ export function classifyCareJourneyAccess(snapshot: CareJourneySnapshot): {
     || snapshot.affiliation.clinicianUserId !== journey.clinicianUserId
     || snapshot.affiliation.withdrawnAt !== null
   ) {
-    return deny('AFFILIATION_WITHDRAWN_OR_MISSING', snapshot, journey);
+    return deny('AFFILIATION_WITHDRAWN_OR_MISSING', snapshot);
   }
 
   if (!snapshot.admission || snapshot.admission.id !== journey.admissionId) {
-    return deny('ADMISSION_MISSING', snapshot, journey);
+    return deny('ADMISSION_MISSING', snapshot);
   }
   if (snapshot.admission.endedAt !== null) {
-    return deny('ADMISSION_ENDED', snapshot, journey);
+    return deny('ADMISSION_ENDED', snapshot);
   }
   if (dbNow.getTime() >= snapshot.admission.validUntil.getTime()) {
-    return deny('ADMISSION_EXPIRED', snapshot, journey);
+    return deny('ADMISSION_EXPIRED', snapshot);
   }
   if (
     snapshot.admission.clinicianId !== journey.clinicianId
@@ -528,20 +533,20 @@ export function classifyCareJourneyAccess(snapshot: CareJourneySnapshot): {
     || snapshot.admission.verificationEpoch !== journey.verificationEpoch
     || snapshot.admission.participationEpoch !== journey.participationEpoch
   ) {
-    return deny('ADMISSION_EPOCH_MISMATCH', snapshot, journey);
+    return deny('ADMISSION_EPOCH_MISMATCH', snapshot);
   }
 
   if (journey.endedAt !== null || journey.effectiveCutoffAt !== null) {
-    return deny('JOURNEY_ENDED', snapshot, journey);
+    return deny('JOURNEY_ENDED', snapshot);
   }
   if (dbNow.getTime() < journey.startedAt.getTime()) {
-    return deny('JOURNEY_NOT_STARTED', snapshot, journey);
+    return deny('JOURNEY_NOT_STARTED', snapshot);
   }
   if (dbNow.getTime() >= journey.hardExpiresAt.getTime()) {
-    return deny('JOURNEY_HARD_EXPIRED', snapshot, journey);
+    return deny('JOURNEY_HARD_EXPIRED', snapshot);
   }
   if (journey.firstCareCompletedAt === null && dbNow.getTime() >= journey.originalPreCareCeilingAt.getTime()) {
-    return deny('PRE_CARE_CEILING_REACHED', snapshot, journey);
+    return deny('PRE_CARE_CEILING_REACHED', snapshot);
   }
 
   if (
@@ -550,10 +555,10 @@ export function classifyCareJourneyAccess(snapshot: CareJourneySnapshot): {
     || snapshot.activeAnchor.bindingKind !== 'ANCHOR'
     || snapshot.activeAnchor.endedAt !== null
   ) {
-    return deny('ANCHOR_BINDING_MISSING', snapshot, journey);
+    return deny('ANCHOR_BINDING_MISSING', snapshot);
   }
   if (!ACTIVE_ANCHOR_BOOKING_STATES.has(snapshot.activeAnchor.bookingState)) {
-    return deny('ANCHOR_BOOKING_INVALID_STATE', snapshot, journey);
+    return deny('ANCHOR_BOOKING_INVALID_STATE', snapshot);
   }
 
   return {
@@ -667,16 +672,7 @@ export async function evaluateCareJourneyReadAccess<TProjection = CareJourneySyn
   );
   const sessionRow = sessionRes.rows[0] ?? null;
 
-  const patientRes = await tx.query<{ id: string; user_id: string; user_role: string }>(
-    `SELECT id, user_id, user_role
-     FROM public.patient_profiles
-     WHERE id = $1
-     FOR SHARE`,
-    [req.patientId],
-  );
-  const patientRow = patientRes.rows[0] ?? null;
-  const patientUser = patientRow ? (usersRes.rows.find(u => u.id === patientRow.user_id) ?? null) : null;
-
+  // NF1 canonical M1/I1 lock order: clinician_profiles -> clinician_patient_assignments -> patient_profiles.
   const clinicianRes = await tx.query<{ id: string; user_id: string; user_role: string }>(
     `SELECT id, user_id, user_role
      FROM public.clinician_profiles
@@ -697,7 +693,17 @@ export async function evaluateCareJourneyReadAccess<TProjection = CareJourneySyn
     )
   ).rows;
 
-  // Discover candidate directory/org/membership/affiliation IDs before locking in canonical I1 order.
+  const patientRes = await tx.query<{ id: string; user_id: string; user_role: string }>(
+    `SELECT id, user_id, user_role
+     FROM public.patient_profiles
+     WHERE id = $1
+     FOR SHARE`,
+    [req.patientId],
+  );
+  const patientRow = patientRes.rows[0] ?? null;
+  const patientUser = patientRow ? (usersRes.rows.find(u => u.id === patientRow.user_id) ?? null) : null;
+
+  // NF3: discover candidate directory/org/membership/affiliation IDs strictly within requested scope.
   const scopeDiscovery = (
     await tx.query<{
       specialty_id: string | null;
@@ -720,10 +726,9 @@ export async function evaluateCareJourneyReadAccess<TProjection = CareJourneySyn
          UNION ALL
          SELECT NULL::uuid, j.organization_id, j.membership_id, j.provider_id, j.affiliation_id
          FROM public.care_journeys j
-         WHERE ($4::uuid IS NOT NULL AND j.id = $4)
-            OR (j.patient_id = $5 AND j.clinician_id = $1 AND j.organization_id = $2)
+         WHERE j.patient_id = $4 AND j.clinician_id = $1 AND j.organization_id = $2
        ) candidates`,
-      [req.clinicianId, req.organizationId, req.actorUserId, req.journeyId, req.patientId],
+      [req.clinicianId, req.organizationId, req.actorUserId, req.patientId],
     )
   ).rows;
 
@@ -804,7 +809,8 @@ export async function evaluateCareJourneyReadAccess<TProjection = CareJourneySyn
   await tx.query('SELECT pg_advisory_xact_lock(1162359376, hashtext($1))', [req.patientId]);
   await tx.query('SELECT pg_advisory_xact_lock(1162359363, hashtext($1))', [req.clinicianId]);
 
-  // Sidecar locks in fixed deterministic order.
+  // Sidecar locks in fixed canonical §17/F3 order:
+  // pairs -> admissions -> care_journeys (started_at DESC, id ASC) -> care_journey_bookings -> bookings.
   const pairRes = await tx.query<{ patient_id: string }>(
     `SELECT patient_id
      FROM public.care_journey_pairs
@@ -814,24 +820,6 @@ export async function evaluateCareJourneyReadAccess<TProjection = CareJourneySyn
   );
   const pairExists = pairRes.rows.length === 1;
 
-  const journeyRows = (
-    await tx.query<DbJourneyRow>(
-      `SELECT id, patient_id, patient_user_id, clinician_id, clinician_user_id, organization_id,
-              provider_id, membership_id, affiliation_id, admission_id, assignment_id,
-              scope_version, policy_version, purpose, clinic_status_version,
-              verification_epoch, participation_epoch,
-              started_at, original_pre_care_ceiling_at, first_care_completed_at,
-              latest_qualified_close_at, hard_expires_at, ended_at, effective_cutoff_at
-       FROM public.care_journeys
-       WHERE ($1::uuid IS NOT NULL AND id = $1)
-          OR (patient_id = $2 AND clinician_id = $3)
-       ORDER BY id
-       FOR SHARE`,
-      [req.journeyId, req.patientId, req.clinicianId],
-    )
-  ).rows.map(mapJourneyRow);
-
-  const admissionIds = [...new Set(journeyRows.map(j => j.admissionId))].sort();
   const admissionRows = (
     await tx.query<{
       id: string;
@@ -851,15 +839,30 @@ export async function evaluateCareJourneyReadAccess<TProjection = CareJourneySyn
       `SELECT id, clinician_id, clinician_user_id, organization_id, provider_id, membership_id, affiliation_id,
               policy_version, purpose, verification_epoch, participation_epoch, valid_until, ended_at
        FROM public.care_journey_clinic_admissions
-       WHERE id = ANY($1::uuid[])
-          OR (clinician_id = $2 AND organization_id = $3)
+       WHERE clinician_id = $1 AND organization_id = $2
        ORDER BY id
        FOR SHARE`,
-      [admissionIds, req.clinicianId, req.organizationId],
+      [req.clinicianId, req.organizationId],
     )
   ).rows;
 
-  const journeyIds = journeyRows.map(j => j.id).sort();
+  const journeyRows = (
+    await tx.query<DbJourneyRow>(
+      `SELECT id, patient_id, patient_user_id, clinician_id, clinician_user_id, organization_id,
+              provider_id, membership_id, affiliation_id, admission_id, assignment_id,
+              scope_version, policy_version, purpose, clinic_status_version,
+              verification_epoch, participation_epoch,
+              started_at, original_pre_care_ceiling_at, first_care_completed_at,
+              latest_qualified_close_at, hard_expires_at, ended_at, effective_cutoff_at
+       FROM public.care_journeys
+       WHERE patient_id = $1 AND clinician_id = $2 AND organization_id = $3
+       ORDER BY started_at DESC, id ASC
+       FOR SHARE`,
+      [req.patientId, req.clinicianId, req.organizationId],
+    )
+  ).rows.map(mapJourneyRow);
+
+  const journeyIds = [...journeyRows.map(j => j.id)].sort();
   const bindingRows = journeyIds.length > 0
     ? (
         await tx.query<{
@@ -892,6 +895,20 @@ export async function evaluateCareJourneyReadAccess<TProjection = CareJourneySyn
         )
       ).rows
     : [];
+
+  const foreignJourneyExists = req.journeyId !== null && !journeyRows.some(j => j.id === req.journeyId)
+    ? (
+        await tx.query<{ exists: boolean }>(
+          `SELECT EXISTS (
+             SELECT 1
+             FROM public.care_journeys
+             WHERE id = $1
+               AND (patient_id <> $2 OR clinician_id <> $3 OR organization_id <> $4)
+           ) AS exists`,
+          [req.journeyId, req.patientId, req.clinicianId, req.organizationId],
+        )
+      ).rows[0].exists
+    : false;
 
   // Sample authoritative DB clock strictly AFTER all locks and waits complete.
   const dbNow = new Date((await tx.query<{ db_now: Date }>('SELECT clock_timestamp()::timestamptz(3) AS db_now')).rows[0].db_now);
@@ -1038,6 +1055,7 @@ export async function evaluateCareJourneyReadAccess<TProjection = CareJourneySyn
           bookingState: anchorBooking.state,
         }
       : null,
+    foreignJourneyExists,
   });
 
   if (outcome.decision !== 'ELIGIBLE' || !outcome.journey) {
@@ -1045,9 +1063,9 @@ export async function evaluateCareJourneyReadAccess<TProjection = CareJourneySyn
       decision: outcome.decision,
       reason: outcome.reason,
       evaluatedAt: outcome.evaluatedAt,
-      journeyId: outcome.journey ? outcome.journey.id : null,
-      scopeVersion: outcome.journey ? outcome.journey.scopeVersion : null,
-      policyVersion: outcome.journey ? outcome.journey.policyVersion : null,
+      journeyId: null,
+      scopeVersion: null,
+      policyVersion: null,
       resourceClass: req.resourceClass,
       projection: null,
     };
