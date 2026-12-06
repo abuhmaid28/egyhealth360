@@ -104,6 +104,8 @@ test("Clean-room F7 preserves 82-path contracts.ts, safe live.ts fence, and main
   for (const marker of ["## CURRENT AUTHORITATIVE", "## ACCEPTED CONTRACT", "## HISTORICAL EVIDENCE", "CURRENT_STATUS.md", "SAFE_DEMO_PREVIEW_DEPLOYMENT.md", "PRIMARY_AI_OWNERSHIP_HANDOVER.md"]) {
     assert.ok(sourceOfTruth.includes(marker), `Missing SOURCE_OF_TRUTH marker: ${marker}`);
   }
-  const docCheck = execFileSync(process.execPath, ["scripts/ci/check-docs.mjs"], { encoding: "utf8" });
+  const checkDocsEnv = { ...process.env };
+  delete checkDocsEnv.GITHUB_EVENT_PATH;
+  const docCheck = execFileSync(process.execPath, ["scripts/ci/check-docs.mjs"], { encoding: "utf8", env: checkDocsEnv });
   assert.match(docCheck, /: PASS$/m);
 });
