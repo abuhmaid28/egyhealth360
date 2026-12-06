@@ -23,7 +23,7 @@ async function scenario(options={}){
  };
  let api;
  try{
-  api=compile('apps/web/src/lib/api/live.ts',deps).createLiveAdapter();await api.session();const activationsBefore=clearKinds.filter(x=>x.startsWith('activate:')).length;
+  api=compile('apps/web/src/lib/api/live.ts',()=>deps).createLiveAdapter();await api.session();const activationsBefore=clearKinds.filter(x=>x.startsWith('activate:')).length;
   const result=api.liveBookings.probe().then(value=>({ok:true,value}),error=>({ok:false,errorStatus:error.status}));await start;
   await api.documentation.denial().catch(()=>{});await options.afterDenial?.(api);
   release({data:[{id:id(1),source:'OLD_BODY_MUST_NEVER_RETURN'}]});

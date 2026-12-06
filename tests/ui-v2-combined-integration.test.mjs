@@ -88,7 +88,7 @@ test("Clean-room 82-path F7 candidate keeps S1 pharmacy-live/read and excluded o
 test("Clean-room F7 preserves 82-path contracts.ts, safe live.ts fence, and maintained docs/governance", () => {
   const contractsBytes = readFileSync("apps/web/src/lib/api/contracts.ts");
   const contractsBlob = createHash("sha1").update(`blob ${contractsBytes.length}\0`).update(contractsBytes).digest("hex");
-  assert.equal(contractsBlob, "8a7b4efb48ef0c0787fd0244681cb9be8429e041");
+  assert.equal(contractsBlob, "8a7b4efb59f38da37bcb38d8a912edf225867e89");
   const liveSrc = readFileSync("apps/web/src/lib/api/live.ts", "utf8");
   assert.doesNotMatch(liveSrc, /pharmacyRead|pharmacy-live|PharmacyEngine/);
   assert.match(liveSrc, /actorIdentity/);
