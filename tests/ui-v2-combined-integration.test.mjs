@@ -1,11 +1,57 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import ts from "typescript";
+
+const CONTRACTS_PATH = "apps/web/src/lib/api/contracts.ts";
+const EXPECTED_CONTRACTS_BLOB_SHA = "8a7b4efb59f38da37bcb38d8a912edf225867e89";
+
+function gitBlobSha1(bytes) {
+  return createHash("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
+}
+
+function normalizeCrlfToLf(bytes) {
+  const input = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
+  const out = Buffer.allocUnsafe(input.length);
+  let written = 0;
+  for (let i = 0; i < input.length; i++) {
+    if (input[i] === 0x0d && i + 1 < input.length && input[i + 1] === 0x0a) {
+      continue;
+    }
+    out[written++] = input[i];
+  }
+  return out.subarray(0, written);
+}
+
+function readCommittedBlobSha(filePath, exec = execFileSync) {
+  try {
+    const inTree = exec("git", ["rev-parse", "--is-inside-work-tree"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    if (inTree !== "true") return null;
+  } catch {
+    return null;
+  }
+  return exec("git", ["rev-parse", "--verify", `HEAD:${filePath}`], { encoding: "utf8" }).trim();
+}
+
+function verifyContractsBlobIdentity({
+  filePath = CONTRACTS_PATH,
+  expectedSha = EXPECTED_CONTRACTS_BLOB_SHA,
+  readFile = readFileSync,
+  readCommittedSha = readCommittedBlobSha,
+} = {}) {
+  const workingTreeSha = gitBlobSha1(normalizeCrlfToLf(readFile(filePath)));
+  assert.equal(workingTreeSha, expectedSha, `Normalized working-tree blob mismatch for ${filePath}`);
+  const committedSha = readCommittedSha(filePath);
+  if (committedSha !== null) {
+    assert.equal(committedSha, expectedSha, `Committed Git blob mismatch for HEAD:${filePath}`);
+  }
+  return { workingTreeSha, committedSha };
+}
 
 const webRequire = createRequire(resolve("apps/web/package.json"));
 const React = webRequire("react");
@@ -86,9 +132,7 @@ test("Clean-room 82-path F7 candidate keeps S1 pharmacy-live/read and excluded o
 });
 
 test("Clean-room F7 preserves 82-path contracts.ts, safe live.ts fence, and maintained docs/governance", () => {
-  const contractsBytes = readFileSync("apps/web/src/lib/api/contracts.ts");
-  const contractsBlob = createHash("sha1").update(`blob ${contractsBytes.length}\0`).update(contractsBytes).digest("hex");
-  assert.equal(contractsBlob, "8a7b4efb59f38da37bcb38d8a912edf225867e89");
+  verifyContractsBlobIdentity();
   const liveSrc = readFileSync("apps/web/src/lib/api/live.ts", "utf8");
   assert.doesNotMatch(liveSrc, /pharmacyRead|pharmacy-live|PharmacyEngine/);
   assert.match(liveSrc, /actorIdentity/);
@@ -108,4 +152,47 @@ test("Clean-room F7 preserves 82-path contracts.ts, safe live.ts fence, and main
   delete checkDocsEnv.GITHUB_EVENT_PATH;
   const docCheck = execFileSync(process.execPath, ["scripts/ci/check-docs.mjs"], { encoding: "utf8", env: checkDocsEnv });
   assert.match(docCheck, /: PASS$/m);
+});
+
+test("contracts.ts blob identity verification handles CRLF checkouts and rejects tampering", () => {
+  const realResult = verifyContractsBlobIdentity();
+  assert.equal(realResult.workingTreeSha, EXPECTED_CONTRACTS_BLOB_SHA);
+  assert.equal(realResult.committedSha, EXPECTED_CONTRACTS_BLOB_SHA);
+
+  const lfBytes = normalizeCrlfToLf(readFileSync(CONTRACTS_PATH));
+  assert.equal(gitBlobSha1(lfBytes), EXPECTED_CONTRACTS_BLOB_SHA);
+
+  const crlfBytes = Buffer.from(lfBytes.toString("utf8").replace(/\n/g, "\r\n"), "utf8");
+  assert.notEqual(gitBlobSha1(crlfBytes), EXPECTED_CONTRACTS_BLOB_SHA);
+
+  const crlfResult = verifyContractsBlobIdentity({
+    readFile: () => crlfBytes,
+    readCommittedSha: () => EXPECTED_CONTRACTS_BLOB_SHA,
+  });
+  assert.equal(crlfResult.workingTreeSha, EXPECTED_CONTRACTS_BLOB_SHA);
+  assert.equal(crlfResult.committedSha, EXPECTED_CONTRACTS_BLOB_SHA);
+
+  const fallbackResult = verifyContractsBlobIdentity({
+    readFile: () => crlfBytes,
+    readCommittedSha: () => null,
+  });
+  assert.equal(fallbackResult.workingTreeSha, EXPECTED_CONTRACTS_BLOB_SHA);
+  assert.equal(fallbackResult.committedSha, null);
+
+  assert.throws(
+    () => verifyContractsBlobIdentity({ readFile: () => Buffer.concat([lfBytes, Buffer.from("\n// tampered\n")]), readCommittedSha: () => EXPECTED_CONTRACTS_BLOB_SHA }),
+    assert.AssertionError,
+  );
+  assert.throws(
+    () => verifyContractsBlobIdentity({ readFile: () => Buffer.concat([crlfBytes, Buffer.from("// tampered\r\n")]), readCommittedSha: () => null }),
+    assert.AssertionError,
+  );
+  assert.throws(
+    () => verifyContractsBlobIdentity({ readFile: () => Buffer.from(lfBytes.toString("utf8").replace("\n", "\r"), "utf8"), readCommittedSha: () => EXPECTED_CONTRACTS_BLOB_SHA }),
+    assert.AssertionError,
+  );
+  assert.throws(
+    () => verifyContractsBlobIdentity({ readFile: () => crlfBytes, readCommittedSha: () => "0".repeat(40) }),
+    assert.AssertionError,
+  );
 });
