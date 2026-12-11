@@ -10,11 +10,11 @@ One integrated synthetic healthcare platform targets **Patient, Clinician, Pharm
 
 | Layer | Actual responsibility |
 | --- | --- |
-| `apps/web` | Next.js 16 / React 19 / TypeScript App Router; client-rendered integrated V1 prototype with explicit Demo/Live modes |
+| `apps/web` | Next.js 16.4.6 / React 19.3.0 / TypeScript App Router; client-rendered UI with explicit Demo/Live modes, clean-room V2 Demo portals (`G2-F7`), and `EH_PREVIEW_DEMO_ONLY=1` fail-closed preview mode |
 | `apps/api` | NestJS 11 / Express TypeScript modular monolith; REST `/api/v1`, request boundaries, session/CSRF guards and sanitized responses |
 | `packages/db` | Prisma 7 schema/client and domain persistence factories; both Prisma operations and explicit `pg` SQL transactions/locks/DB projections |
 | PostgreSQL 18 | Domain constraints, FKs, partial/exclusion/unique indexes, append-only/history triggers, deferred completeness/audit checks and transaction/advisory locks |
-| Tooling | pnpm monorepo; pinned Node 24.21.0/pnpm 10.34.6; Docker/Compose; GitHub Actions; checked-in OpenAPI |
+| Tooling | pnpm monorepo; pinned Node 24.22.3/pnpm 10.34.6; Docker/Compose; GitHub Actions; checked-in OpenAPI |
 
 Pre-final hosting is **Browser → Vercel Next.js → Vercel NestJS API → Neon PostgreSQL 18**. Next rewrites same-origin `/api/v1/:path*` to a server-only configured HTTPS API origin. Secure HttpOnly host cookies and exact browser Origin/CSRF checks remain; no permissive CORS bridge is assumed. Prisma does not replace explicit PostgreSQL concurrency semantics.
 
@@ -44,7 +44,7 @@ These are bounded modules by persistence/controller ownership, not physical serv
 
 ## Data and transaction ownership
 
-One schema and additive migration chain own **63 domain models / 22 migrations**; [DATA_MODEL](DATA_MODEL.md) enumerates them. The migration ledger is an additional database table. Schema alone omits important SQL guards; review migration SQL and checksum fixtures together.
+One schema and additive migration chain own **63 domain models / 25 migrations** (including dark Care Journey `M23`–`M25`); [DATA_MODEL](DATA_MODEL.md) enumerates them. The migration ledger is an additional database table. Schema alone omits important SQL guards; review migration SQL and checksum fixtures together.
 
 Persistence factories own transactions, safe projections, current checks and minimized audit. Most own separate small connection pools; prescription/pharmacy share one. Explicit SQL handles lock ordering, DB clock expiry, atomic operations and projection privacy. This creates connection-budget and reviewability debt, not evidence that a new distributed architecture is needed.
 
@@ -59,11 +59,11 @@ Reuse sorted user/session/profile/assignment/operational scope locks, existing p
 
 ## Frontend as implemented
 
-`app/[[...path]]/page.tsx` renders `Application`; layout supplies LocaleProvider and LiveSessionProvider. `application.tsx` owns shell/navigation, role-path dispatch and mode/session orchestration; large feature components own local state and feature flows. Routing is not yet organized into independent workspace/feature route trees.
+`app/[[...path]]/page.tsx` renders `Application` (with `EH_PREVIEW_DEMO_ONLY=1` build-time isolation and explicit 404 route guards for `/brand/*`, `/visual-recovery/*`, and `/v2-foundation/*`); layout supplies LocaleProvider and LiveSessionProvider. `application.tsx` owns shell/navigation, role-path dispatch and mode/session orchestration; large feature components own local state and feature flows. Routing is not yet organized into independent workspace/feature route trees.
 
 `src/lib/api` contains typed contracts, same-origin Live clients and feature command/recovery handling; `src/lib/mock` is a separate browser-persisted synthetic Demo implementation. The persistent client Live capability scope retains only in-memory request/command state; HttpOnly sessions remain server-owned and reads/writes reauthorize. Unsupported Live capabilities fail explicitly, with no silent Demo fallback.
 
-`src/components/ui.tsx` holds actual shared primitives/icons/logo/date formatting. `packages/ui/src/index.ts` is only `export {}` and has no real shared Design System. `globals.css` owns local fonts, color/spacing-like variables and many feature rules; no complete semantic token/component specification exists.
+`src/components/ui.tsx` and clean-room `src/components/v2/` (`V2EntryGateway`, `V2DemoShell`, `BrandLogo`, `asset-registry.ts`, five Demo V2 workspaces) render the scoped Demo V2 experience while keeping Live Pharmacy unavailable (`82`-path OpenAPI contract) and Laboratory Future / Not Live. `packages/ui/src/index.ts` is only `export {}` and has no real shared Design System. `globals.css` owns local fonts, color/spacing-like variables and many feature rules; no complete semantic token/component specification exists.
 
 Localization uses an English-string-key Arabic catalog, React context/localStorage preference, document `lang`/`dir`, RTL CSS and Intl formatting. Missing translations fall back to English. Some date/time calls omit locale and default to English; clinician-authored clinical text and proper nouns are preserved. This is implemented bilingual V1 support, not a complete Arabic Content System.
 

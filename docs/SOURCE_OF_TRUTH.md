@@ -1,6 +1,6 @@
 # Source of truth and document index
 
-Current bounded reference: [pre-final staging UI polish and repository alignment](STAGING_UI_POLISH.md), under the Product Owner's 5 November 2026 brief in the current chat. [CURRENT_STATUS](CURRENT_STATUS.md) owns mutable delivery state. The [before/after viewer](staging-polish-evidence/review.html) is point-in-time visual evidence. The [R1 repair report](R1_UX_INTEGRATION_REPAIR.md) remains historical evidence for the deployed parent candidate; it is not today's release authorization.
+Current clean-room Demo-only Frontend V2 & preview isolation reference: [SAFE_DEMO_PREVIEW_DEPLOYMENT.md](SAFE_DEMO_PREVIEW_DEPLOYMENT.md) (tracked with [CURRENT_STATUS.md](CURRENT_STATUS.md) under `G2-F7` / Issue `#238`). Historical staging polish reference: [STAGING_UI_POLISH.md](STAGING_UI_POLISH.md). [CURRENT_STATUS](CURRENT_STATUS.md) owns mutable delivery state. The [before/after viewer](staging-polish-evidence/review.html) is point-in-time visual evidence. The [R1 repair report](R1_UX_INTEGRATION_REPAIR.md) remains historical evidence for the deployed parent candidate; it is not today's release authorization.
 
 CURRENT AUTHORITATIVE classification index. **CURRENT_STATUS is the single mutable current-state summary**; current explicit GitHub owner authorization sets executable scope. This index classifies rather than repeats that state.
 
@@ -97,6 +97,7 @@ All tracked documentation Markdown paths are classified below. Research files ar
 | [IA_DECISION_REGISTER.md](IA_DECISION_REGISTER.md) | Stage 3 decision evidence with explicit current acceptance notice; old pending statuses retained as adoption-time context. |
 | [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md) | Current sequencing; entries are not execution authorization. |
 | [PRIMARY_AI_OWNERSHIP_HANDOVER.md](PRIMARY_AI_OWNERSHIP_HANDOVER.md) | Proposed primary AI workspace operating loop, cold-start GitHub resumption, scheduling coordination, and Owner escalation boundaries; preserves AGENTS.md, FOUNDATION_CHARTER.md, and #198 amendments without duplication or override. |
+| [SAFE_DEMO_PREVIEW_DEPLOYMENT.md](SAFE_DEMO_PREVIEW_DEPLOYMENT.md) | Clean-room `G2-F6`/`G2-F7` Demo-only preview isolation (`EH_PREVIEW_DEMO_ONLY=1`, 6 security headers, 404 asset guards, `12` `#158` AP05 assets excluded/rights unverified, `78` `#154` PNGs excluded from F7 tree); preview deployment remains HOLD. |
 | [PRODUCT.md](PRODUCT.md) | Approved product scope, distinct from delivered/Live subsets. |
 | [PROJECT.md](PROJECT.md) | Concise product/current opening and clearly separated completion evidence. |
 | [PROJECT_PLAN_6_MONTHS.md](PROJECT_PLAN_6_MONTHS.md) | Capacity inputs/constraints; no current dates or completion weights. |

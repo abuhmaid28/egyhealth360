@@ -41,3 +41,13 @@ test("API routing rejects credentials, non-origins and hosted insecure or loopba
   ])
     assert.throws(() => config.apiOrigin(value, true), /Vercel/);
 });
+
+test("Compose has one build owner with an explicit server-only origin", () => {
+  const compose = readFileSync("compose.yaml", "utf8");
+  const dockerfile = readFileSync("Dockerfile", "utf8");
+  assert.equal((compose.match(/^ {4}build:/gm) ?? []).length, 1);
+  assert.match(compose, /api:\n {4}<<: \*app\n[^]*?build:\n {6}context: \.\n {6}args:\n {8}EH_UI_API_ORIGIN: http:\/\/api:3001/);
+  assert.doesNotMatch(compose, /^ {2}build:/m);
+  assert.match(dockerfile, /ARG EH_UI_API_ORIGIN\nRUN [^\n]*test -n "\$EH_UI_API_ORIGIN"[^\n]*pnpm build/);
+  assert.doesNotMatch(dockerfile, /ENV [^\n]*EH_UI_API_ORIGIN/);
+});
