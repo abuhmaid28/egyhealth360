@@ -73,8 +73,8 @@ export async function testR1Mode(browser, origin) {
     ]) {
       await page.goto(origin + path);
       await page.locator('[data-session-mode="live"]').waitFor();
-      assert.equal(await page.locator("[data-demo-utility]").count(), 0);
-      assert.equal(await page.getByLabel("Demo workspace").count(), 0);
+      assert.equal(await page.locator("[data-demo-utility], [data-workspace-switch]").count(), 0);
+      assert.equal(await page.locator("[data-workspace-switch]").count(), 0);
       assert.ok(
         !(await page.locator("#main").innerText()).includes(
           "CONTROLLED_PRIVATE_ERROR_CANARY",
@@ -125,11 +125,11 @@ export async function testR1Mode(browser, origin) {
     ["ADMIN", ["/admin", "/admin/organizations", "/admin/users", "/admin/directory", "/admin/scheduling", "/admin/settings"]],
   ]) {
     const page = await browser.newPage();
-    const calls = [], errors = [];
+    const calls = [], methods = [], errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.route("**/api/v1/**", (route) => {
       const path = new URL(route.request().url()).pathname;
-      calls.push(path);
+      calls.push(path);methods.push(route.request().method());
       return route.fulfill(path.endsWith("/auth/me") ? {
         json: { data: { user: { role, email: "operational-ui@example.invalid" }, csrfToken: "controlled-ui-only" } },
       } : { status: 503, json: { error: { message: "PRIVATE_OPERATIONAL_CANARY" } } });
@@ -140,7 +140,7 @@ export async function testR1Mode(browser, origin) {
       for (const locale of ["en", "ar"]) {
         await page.getByRole("button", { name: locale === "ar" ? "العربية" : "English", exact: true }).click();
         assert.equal(await page.locator("html").getAttribute("dir"), locale === "ar" ? "rtl" : "ltr");
-        assert.equal(await page.locator("[data-demo-utility]").count(), 0);
+        assert.equal(await page.locator("[data-demo-utility], [data-workspace-switch]").count(), 0);
         await page.locator('[data-session-mode="live"]').waitFor();
         if (!path.endsWith("/settings"))
           await page.getByRole("heading", { name: locale === "ar" ? "الإمكانية دي مش متاحة في الواجهة الحالية" : "Unavailable in the current Live interface", exact: true }).waitFor();
@@ -151,7 +151,8 @@ export async function testR1Mode(browser, origin) {
         assert.ok(!(await page.locator("#main").innerText()).includes("PRIVATE_OPERATIONAL_CANARY"));
       }
     }
-    assert.ok(calls.every((path) => /\/(auth\/me|directory\/(providers|clinics))$/.test(path)), `${role}: no clinical payload requests`);
+    assert.ok(methods.every(method=>method==="GET"),`${role}: zero writes`);
+    assert.ok(calls.every(path=>/\/(auth\/me|directory\/(providers|clinics))$/.test(path)),`${role}: no unrequested artifact/clinical payload requests`);
     assert.deepEqual(errors, []);
     await page.close();
   }

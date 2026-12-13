@@ -6,7 +6,7 @@ Start with [CURRENT_STATUS](docs/CURRENT_STATUS.md), [stable charter](docs/FOUND
 
 Accepted complete: M0/M1/M2, V3-G0, I1, I2, I3 contract, I3 Slice 1 Prescription and Slice 2 Pharmacy. Stage 0+1, CI Accelerator V2 and Stage 2 Product UX are accepted/merged. Active: Foundation Reboot V2 Stage 3, Information Architecture documentation/proposal only; [IA reading path](docs/INFORMATION_ARCHITECTURE.md). Material IA choices require independent review and owner acceptance. Content/Arabic, Brand/Design, frontend implementation, Lab and I4/I5/EACCE remain paused. [Roadmap](docs/IMPLEMENTATION_ROADMAP.md).
 
-The functional V1 web UI includes separate Demo and Live adapters. [Pre-final Live](https://egyhealth360-pre-final-staging-abuhmaid2810gmailcoms-projects.vercel.app/) evidences the I2 patient/clinician journey through explicit close; I3 cloud/UI parity is not verified. Current UI/logo/design are not final. `egyhealth360.vercel.app` remains protected.
+The web UI includes separate Demo and Live adapters; the clean-room Frontend V2 Demo candidate (`G2-F7`, Demo-only portals, fail-closed preview isolation) is tracked in [CURRENT_STATUS](docs/CURRENT_STATUS.md) and [SAFE_DEMO_PREVIEW_DEPLOYMENT](docs/SAFE_DEMO_PREVIEW_DEPLOYMENT.md). [Pre-final Live](https://egyhealth360-pre-final-staging-abuhmaid2810gmailcoms-projects.vercel.app/) evidences the I2 patient/clinician journey through explicit close; I3 cloud/UI parity is not verified. Current UI/logo/design are not final. `egyhealth360.vercel.app` remains protected.
 
 Runtime: Next.js/TypeScript → NestJS modular monolith → PostgreSQL 18/Prisma 7; pnpm monorepo, REST/OpenAPI, Docker and GitHub Actions. Hosted pre-final uses Vercel web/API and Neon. [Architecture](docs/ARCHITECTURE.md). Backend authority, current assignments, exact staff artifact scope, immutable source history and wrong-patient privacy are preserved.
 
@@ -18,7 +18,7 @@ The web/API now implement the accepted slices above. Only closure-engine, FHIR a
 
 ### Pinned toolchain
 
-Node **24.22.3**, pnpm **10.34.6**, TypeScript **5.9.3**, Next.js **16.4.1**, React **19.3.0**, NestJS **11.2.7**, Prisma **7.10.0**, PostgreSQL **18.6**. Root `packageManager`, `.nvmrc`, CI, and Docker fix the runtime/toolchain versions. Direct dependencies are exact and transitive resolutions are in `pnpm-lock.yaml`.
+Node **24.22.3**, pnpm **10.34.6**, TypeScript **5.9.3**, Next.js **16.4.6**, React **19.3.0**, NestJS **11.2.7**, Prisma **7.10.0**, PostgreSQL **18.6**. Root `packageManager`, `.nvmrc`, CI, and Docker fix the runtime/toolchain versions. Direct dependencies are exact and transitive resolutions are in `pnpm-lock.yaml`.
 
 ### Local startup
 

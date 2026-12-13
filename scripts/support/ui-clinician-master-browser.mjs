@@ -247,6 +247,64 @@ export async function clinicianMasterPage(
   return { page, state };
 }
 
+// Historical excluded DP02 #158 asset provenance; retained for negative GET/HEAD 404 verification.
+// Verification is read-only and must not activate Home while an editor or an uncertain clinical command belongs to this consultation.
+const dp02Hashes = {
+  "compact-ar-dark": "bbed526c401f31fefdd1b98d8ab62c64663f2b03b1b8b0ef24a5f81498ea922d",
+  "compact-ar-light": "d83098460ac57d43801314dd5a8f96fa40b72268ae27893b302a0661e8ca89ff",
+  "compact-en-dark": "6ad7f9b61b1a43308e16e8d0a6a4bf80c389bac29d46d292eef938af8e2120c3",
+  "compact-en-light": "e49f02c9e4a7619ca8265d9d01e8e8a3b52176ec4654658b72e2cac6bf60b887",
+  "primary-ar-dark": "f96e38a2a6e1e7273edd57b8e98005f28b0894efa03ffba41ef2c0394a5196da",
+  "primary-ar-light": "76d14637666b2d9aadbdc211223454c3f216bff38927c11577ed4d77abce4fa4",
+  "primary-en-dark": "eaa33073140aff82d87d34e134157671f7f8d38ac625618a26b69978641bddd5",
+  "primary-en-light": "f6935c1441d2e68092109425d31f707621f6ec33b405d6ceb00fc0876f53b54e",
+};
+async function assertClinicianBrand(page) {
+  const beforeURL = page.url();
+  const editor = await page.locator(".documentation-content textarea").first().elementHandle();
+  const root = page.locator("[data-clinician-master]");
+  const home = root.locator("header").getByRole("link", { name: "EgyHealth 360", exact: true });
+  assert.equal(await home.count(), 1, "One accessible Doctor home brand");
+  assert.equal(await home.getAttribute("href"), "/doctor");
+  assert.ok(await home.isVisible());
+  assert.equal(await root.locator("[data-dp02-logo]").count(), 0, "Obsolete DP02 selector must be absent");
+  const logo = home.locator("[data-clean-room-brand]");
+  assert.equal(await logo.count(), 1);
+  assert.equal(await logo.getAttribute("aria-hidden"), "true");
+  const state = await logo.evaluate((el) => {
+    const html = globalThis.document.documentElement;
+    const rect = el.getBoundingClientRect();
+    return {
+      locale: html.lang,
+      dir: el.getAttribute("dir"),
+      text: (el.innerText || "").trim(),
+      width: rect.width,
+      height: rect.height,
+      theme: html.getAttribute("data-frontend-v2-theme") ?? (globalThis.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"),
+      compact: globalThis.innerWidth <= 480,
+    };
+  });
+  assert.ok(["en", "ar"].includes(state.locale));
+  assert.ok(["light", "dark"].includes(state.theme));
+  assert.equal(state.dir, state.locale === "ar" ? "rtl" : "ltr");
+  assert.ok(state.width >= 100 && state.height >= 20, JSON.stringify(state));
+  assert.ok(state.text.includes("360") && state.text.includes(state.locale === "ar" ? "إيجي هيلث" : "EgyHealth"), JSON.stringify(state));
+  for (const theme of ["light", "dark"]) {
+    const variant = `${state.compact ? "compact" : "primary"}-${state.locale}-${theme}`;
+    assert.ok(dp02Hashes[variant], `Known excluded DP02 key: ${variant}`);
+    const asset = new URL(`/brand/dp02/${variant}.svg`, beforeURL);
+    assert.equal(asset.protocol, "http:");
+    assert.ok(["127.0.0.1", "localhost"].includes(asset.hostname), "Local synthetic verification only");
+    for (const method of ["get", "head"]) {
+      const response = await page.request[method](asset.href, { maxRedirects: 0 });
+      assert.equal(response.status(), 404, `Excluded DP02 ${variant} must return 404 ${method.toUpperCase()}`);
+    }
+  }
+  assert.equal(await root.locator("img").count(), 0, "No clinical/content or DP02 images anywhere in Clinician workspace");
+  assert.equal(page.url(), beforeURL, "Brand verification never leaves the active consultation");
+  assert.ok(await page.locator(".documentation-content textarea").first().evaluate((el, original) => el === original, editor), "Brand verification preserves editor identity");
+}
+
 export async function assertClinicianMaster(page) {
   await page.locator("[data-clinician-master]").waitFor();
   await page.locator(".documentation-content textarea").first().waitFor();
@@ -266,7 +324,7 @@ export async function assertClinicianMaster(page) {
         parseFloat(style.paddingInlineEnd),
       columns: globalThis.getComputedStyle(grid).gridTemplateColumns,
       font: globalThis.getComputedStyle(root).fontFamily,
-      brand: root.querySelector("header a").textContent,
+      brand: root.querySelector("header a").getAttribute("aria-label"),
       headerStart: (() => {
         const inner = root.querySelector("header").firstElementChild;
         return (
@@ -314,7 +372,7 @@ export async function assertClinicianMaster(page) {
   ]);
   assert.ok(metrics.scroll <= metrics.viewport);
   assert.equal(await page.locator("[data-clinician-source-rail]").count(), 1);
-  assert.equal(await page.locator("[data-clinician-master] img").count(), 0);
+  await assertClinicianBrand(page);
   return metrics;
 }
 
